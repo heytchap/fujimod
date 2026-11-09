@@ -12,14 +12,14 @@
         1022,
         842,
         599,
-        59,
+        580,
         711,
         439,
         1021,
         372,
         600
       ],
-      "basis": "Borrowed from the X-T20 2.11 hardware inputs (same X-Processor Pro SoC); not measured on an X100F. X-T20 basis: Measured: the twelve key-row values seg5 0xc8ce9c keeps at 0xfdb018, read over the live service in REC after a normal power-on with all keys released (X-T20 2.11, 2026-10-29), assigned to channels 0-11 in order (the xpro-lab emulator model). Channel 3 is the ladder for the 4-way pad, OK, Q and DISP/BACK; channel 2 carries the S1/S2 thresholds 0x28/0x1d0. Channels 0, 1, 7, 8, 10 and 11 vary between power-ons. The channel order and the values of channels 10 and 11 are not confirmed against the converter registers."
+      "basis": "Borrowed from the X-T20 2.11 hardware inputs (same X-Processor Pro SoC); not measured on an X100F. X-T20 basis: Measured: the twelve key-row values seg5 0xc8ce9c keeps at 0xfdb018, read over the live service in REC after a normal power-on with all keys released (X-T20 2.11, 2026-10-29), assigned to channels 0-11 in order (the xpro-lab emulator model). Channel 3 is the ladder for the 4-way pad, OK, Q and DISP/BACK; channel 2 carries the S1/S2 thresholds 0x28/0x1d0. Channels 0, 1, 7, 8, 10 and 11 vary between power-ons. The channel order and the values of channels 10 and 11 are not confirmed against the converter registers. X100F change: channel 6 is the X100F shutter dial (read by 0xc79ac8..0xc79b28 into 0xf56c18 via 0xc657d0(6)). Position k (index k+1) is accepted when store u16 0x3682+4k <= sample <= u16 0x3680+4k; the store (0x2c68000) holds 30..87, 88..146, ..., 549..607 for k = 0..9. The borrowed 59 selected index 1 = BULB; 580 selects index 10 = 1/125 s (shown as SS 125 in REC, 2026-11-09 emulator run). Declared, not measured."
     },
     "gpio_input": {
       "levels": [
