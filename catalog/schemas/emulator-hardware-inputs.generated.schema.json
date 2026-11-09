@@ -208,6 +208,17 @@
           ],
           "description": "Declared processed frame input."
         },
+        "pwm_lines": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResetPwmLines"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Declared timer PWM outputs wired to external interrupt lines."
+        },
         "sd_card": {
           "anyOf": [
             {
@@ -2050,6 +2061,42 @@
         "basis",
         "frame_period_ticks",
         "luma"
+      ],
+      "type": "object"
+    },
+    "ResetPwmLines": {
+      "additionalProperties": false,
+      "description": "Timer PWM outputs that also reach external interrupt lines: every period\nof a running channel is one edge on its line.",
+      "properties": {
+        "basis": {
+          "description": "Declared basis.",
+          "type": "string"
+        },
+        "outputs": {
+          "description": "Timer channel and external interrupt line of each wired output.",
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "basis",
+        "outputs"
       ],
       "type": "object"
     },

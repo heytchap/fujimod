@@ -204,6 +204,9 @@ pub enum Model {
     Timer {
         base: u64,
         routes: Vec<(usize, usize)>,
+        /// PWM outputs wired to external interrupt lines, as channel and line.
+        #[serde(default)]
+        outputs: Vec<(usize, usize)>,
     },
     SerialConfiguration {
         base: u64,
@@ -795,12 +798,16 @@ pub fn build(
                 }
                 devices.register(base, 0x1000, Box::new(model))?
             }
-            Model::Timer { base, routes } => devices.register(
+            Model::Timer {
+                base,
+                routes,
+                outputs,
+            } => devices.register(
                 base,
                 timer::WINDOW.into(),
                 Box::new(Timers {
                     base,
-                    model: timer::TickTimers::new(&routes)?,
+                    model: timer::TickTimers::new(&routes)?.with_outputs(&outputs)?,
                     scheduled: None,
                     quiet: 0,
                     checked: 0,

@@ -413,6 +413,7 @@ fn nodes(
             json!({
                 "kind": "timer", "base": timer.base,
                 "routes": timer.routes.iter().map(|r| json!([r.channel, r.irq])).collect::<Vec<_>>(),
+                "outputs": reset.pwm_lines.as_ref().map_or_else(Vec::new, |p| p.outputs.clone()),
             }),
         );
     }

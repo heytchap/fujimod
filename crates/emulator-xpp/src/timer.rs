@@ -19,6 +19,17 @@
 //! channel count (an input-clocked mode with no declared input) and raises
 //! no expiries; reads return the held count, which for reload 0 is also the
 //! count the tick law gives.
+//!
+//! A channel can also drive a declared external interrupt line with its PWM
+//! output ([`TickTimers::with_outputs`]): every expiry of the running channel
+//! is one pulse on line `151 + line`. X100F 2.12 counts its iris steps that
+//! way: the iris drive 0xd2d6a8 registers handler 0xd2d80c on interrupt
+//! source 22 (row 0x65, GIC 154 = external line 3, edge triggered), clears
+//! its step count +0x1d4 and starts PWM id 0xe, which is channel 13
+//! (configuration 0x15000, count 900, reload 899, duty words 450); the
+//! handler's message 0x16c3 makes 0xd2e23c add one step per edge and change
+//! the period at its thresholds. Such a channel is never quiet: each period
+//! is one counted step.
 use fujimod_emulator_xp4_io::interval_timers::Counter;
 
 /// Register window size in bytes.
@@ -36,6 +47,9 @@ pub struct TickTimers {
     irqs: Vec<Option<usize>>,
     configuration: Vec<u32>,
     retained: Vec<[u32; 2]>,
+    /// Interrupt of the external line each channel's PWM output drives.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    outputs: Vec<(usize, usize)>,
 }
 
 impl TickTimers {
@@ -51,7 +65,30 @@ impl TickTimers {
             irqs,
             configuration: vec![0; CHANNELS],
             retained: vec![[0; 2]; CHANNELS],
+            outputs: Vec::new(),
         })
+    }
+    /// Wire PWM outputs to external interrupt lines, as channel and line.
+    pub fn with_outputs(mut self, outputs: &[(usize, usize)]) -> Result<Self, String> {
+        let mut wired = Vec::new();
+        for &(channel, line) in outputs {
+            if channel >= CHANNELS
+                || line >= crate::resets::LINES
+                || wired.iter().any(|&(c, _)| c == channel)
+            {
+                return Err("Invalid X-Processor Pro timer output".into());
+            }
+            wired.push((channel, crate::resets::FIRST_LINE_IRQ as usize + line));
+        }
+        wired.sort_unstable();
+        self.outputs = wired;
+        Ok(self)
+    }
+    fn output(&self, channel: usize) -> Option<usize> {
+        self.outputs
+            .iter()
+            .find(|&&(c, _)| c == channel)
+            .map(|&(_, irq)| irq)
     }
     pub fn save(&self) -> serde_json::Value {
         serde_json::to_value(self).unwrap()
@@ -66,6 +103,7 @@ impl TickTimers {
     /// wiring, channel shape and enable/deadline agreement.
     pub fn check(&self, state: &Self) -> Result<(), String> {
         if state.irqs != self.irqs
+            || state.outputs != self.outputs
             || state.counters.len() != CHANNELS
             || state.configuration.len() != CHANNELS
             || state.retained.len() != CHANNELS
@@ -97,6 +135,7 @@ impl TickTimers {
                 self.counters[n].next.is_some()
                     && self.ticking(n)
                     && self.configuration[n] & ONE_SHOT == 0
+                    && self.output(n).is_none()
                     && self.irqs[n].is_some_and(|irq| enabled(irq) == Some(false))
             })
             .fold(0, |bits, n| bits | 1 << n)
@@ -140,6 +179,9 @@ impl TickTimers {
                 c.next = None;
             }
             if let Some(irq) = self.irqs[channel] {
+                fired.push(irq);
+            }
+            if let Some(&(_, irq)) = self.outputs.iter().find(|&&(c, _)| c == channel) {
                 fired.push(irq);
             }
         }
@@ -319,6 +361,35 @@ mod tests {
         assert_eq!(t.next_event_tick(500), Some(505));
         assert_eq!(t.access(500, 0x160, 4, false, 0).unwrap(), 4);
         assert_eq!(t.tick(1000), vec![54, 63]);
+    }
+
+    #[test]
+    fn pwm_output_pulses_its_line_every_period_and_is_never_quiet() {
+        // X100F 2.12 iris drive: channel 13 PWM (0x15000), count 900, reload
+        // 899, its own line 61 disabled; the output reaches external line 3.
+        let mut t = TickTimers::new(&[(13, 61), (15, 63)])
+            .unwrap()
+            .with_outputs(&[(13, 3)])
+            .unwrap();
+        t.access(0, 0x44, 4, true, 0x15000).unwrap();
+        t.access(0, 0x1d0, 4, true, 0x384).unwrap();
+        t.access(0, 0x1d4, 4, true, 0x383).unwrap();
+        t.access(0, 0, 4, true, 0xdfff2000).unwrap();
+        assert_eq!(t.quiet_channels(|irq| Some(irq != 61)), 0);
+        assert_eq!(t.next_event_tick(0), Some(901));
+        assert_eq!(t.tick(901), vec![61, 154]);
+        assert_eq!(t.next_event_tick(901), Some(1801));
+        assert_eq!(t.tick(1801), vec![61, 154]);
+        let mut resumed = TickTimers::new(&[(13, 61), (15, 63)])
+            .unwrap()
+            .with_outputs(&[(13, 3)])
+            .unwrap();
+        resumed.restore(&t.save()).unwrap();
+        assert_eq!(resumed.save(), t.save());
+        // A checkpoint of differently wired timers is refused.
+        assert!(TickTimers::new(&[(13, 61), (15, 63)]).unwrap().restore(&t.save()).is_err());
+        assert!(TickTimers::new(&[]).unwrap().with_outputs(&[(13, 16)]).is_err());
+        assert!(TickTimers::new(&[]).unwrap().with_outputs(&[(13, 3), (13, 4)]).is_err());
     }
 
     #[test]
