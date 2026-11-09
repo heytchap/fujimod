@@ -153,6 +153,156 @@
         "port": 4294094848,
         "basis": "Borrowed from the X-T20 2.11 hardware inputs (same X-Processor Pro SoC); not measured on an X100F. X-T20 basis: Measured: nothing answers on serial channel 3 (logical device 0xb of the 0xed389c table). X-T20 2.11 section 5 0xc94358 sends a command byte, then 0xaa fill bytes, reading each received byte from +0x60 (0xc4b964) into the frame buffer at 0x11ddc55. In the s1 REC capture (2026-10-29) that buffer holds 23 ff: the command byte the body heard while sending it, then the idle-high line. The link's state byte 0x11dda50 is 0xff (0xc92a04), and the record 0x11ddb49 that command 0x20 fills (dispatcher 0xc92a28) is zero, so UI_SETP_FLASH_KIND (0x3e1) stays 0. On a port that read back its send word, the 0xaa fill decoded as flash kind 2, model 5 (0xc20090, 0xcec52c), and the AE statistics gate 0x1a36b55 stayed closed. Here every received byte reads 0xff, including the command byte, which the camera hears as sent."
       }
+    ],
+    "key_lines": {
+      "basis": "The shutter button of X100F 2.12, re-derived statically. The key row table is 0xf56c24 (118 rows of 28 bytes; the X-T20 table is at 0xf79c68..). Rows 1 and 2 (0xf56c40, 0xf56c5c) are key ids 2 (S1) and 3 (S2): kind 4 (+0x09), pin words 0x0 and 0x1 (+0x0c) = GPIO bank 0 bits 0 and 1, and +0x10 = 0x140001 / 0x150001, naming interrupt rows 20 and 21 (+0x12), exactly as the X-T20 rows 0xf79cbc/0xf79cd8. The key scan 0xc79f28 (X-T20 0xc8d5c8; same table loop, same kind 4 test of the reported state), the interrupt handler 0xc798b4 (X-T20 0xc8d0e0; toggles the row at 0xf56c24 + 0x1c*index, calls key_event(index, 1)), key_event 0xc796b8 (X-T20 0xc8cee4), its UI side 0xc1f37c (X-T20 0xc22f48) and the helpers 0xc78bd0 / 0xc7884c (X-T20 0xc8bff8 / 0xc8bc74) are masked matches of the X-T20 functions. The row-to-GIC table is 0xeb0268 (X-T20 0xed4720; lookup 0xc592e0): rows 20/21 hold GIC 0x97/0x98 = 151/152 = external lines 0 and 1, identical to the X-T20. Active level: released high, pressed low as on the X-T20; the borrowed power-on GPIO words hold bank 0 bits 0/1 high. The 1 ms sampling is a model choice. Not run on an X100F camera.",
+      "lines": [
+        [
+          0,
+          0,
+          0
+        ],
+        [
+          1,
+          0,
+          1
+        ]
+      ],
+      "poll_ticks": 48000
+    },
+    "imaging_frames": {
+      "basis": "Borrowed from the X-T20 2.11 hardware inputs (same X-Processor Pro SoC and, per the X100F catalog notes, the same X-Trans III sensor); not measured on an X100F. Imaging frame period 880000 ticks (18.333 ms) measured on the X-T20 in REC live view. The X100F period was not measured and the X100F counterpart of the frame counter (X-T20 0x1c51068) was not located; the shared sensor family suggests, but does not prove, the same live-view rate. The X-T20 marker-spacing evidence applies to the X-T20 only.",
+      "period_ticks": 880000
+    },
+    "sensor_frame": {
+      "profile": "xpp-declared-virtual-scene-linear-srgb-xtrans-u16-v1",
+      "basis": "Borrowed from the X-T20 2.11 hardware inputs (same X-Processor Pro SoC and, per the X100F catalog notes, the same X-Trans III sensor); not measured on an X100F. Declared approximation, not measured: the still read-out writes the declared virtual scene through the profile response as X-Trans u16 samples, in the buffer and geometry the X100F firmware programs. The X100F still pipeline shares the X-T20 code (see still_development), but the X100F sensor geometry and crop were not compared."
+    },
+    "still_development": {
+      "profile": "xpp-declared-xtrans-nearest-fff47-film-relative-wb-422-v1",
+      "developer": 4294541312,
+      "resizer": 4294717440,
+      "source_phase": [
+        2,
+        2
+      ],
+      "color": 4294209536,
+      "tone": 4294623232,
+      "white_balance_reference": [
+        734,
+        604,
+        2284
+      ],
+      "basis": "Borrowed from the X-T20 2.11 hardware inputs (same X-Processor Pro SoC and, per the X100F catalog notes, the same X-Trans III sensor); not measured on an X100F. Declared approximation, not measured. Re-derived addresses (X-T20 -> X100F 2.12, section 6 code, masked comparison): the development job (step marker 0x6023320) 0x16155d0 / 0x1615688 -> 0x15d4cc4 / 0x15d4d7c, 200 words identical except six instructions that differ only in object-field offsets; the resizer job (step marker 0x6023330) 0x1615858 / 0x161592c -> 0x15d4f4c / 0x15d5020, 75 words masked-identical. The unit bases 0xfff98000 (developer), 0xfffc3000 (resizer), 0xfff47000 (color), 0xfffac000 and 0xfffa9000 are SoC-level: the X100F carries the same register-block list for the 0xfff47xxx unit (0x19c06f8.. against the X-T20 0x1a29740.., identical word for word) and the same pointer constants (0xfff9835c at 0x195fb94, 0xfffc33d3 at 0x19ad528, the 0xfffac000 description set at 0xf5086c); the job code's field offsets (+0x08/+0x0c/+0x14/+0x18/+0x1c/+0x20 and resizer +0xc0..+0x100) come from the identical job code and were not read one by one. The color-unit parameter structure passed by the per-frame function (X-T20 0x156adbc, X100F 0x152fd70) is 0x19e803c (X-T20 0x1a52198); the unit programmers 0xc43fdc / 0xc44088 match 0xc40448 / 0xc404f4. The still-only tone stage description set is 0xf56150 (X-T20 0xf79168, programmer 0xc42c10 for 0xc467a4), 14 leading rows identical; the unit page block set 0xf5086c (X-T20 0xf73884, programmer 0xc3e830) is identical in its 40 leading rows. Taken unchanged from the X-T20 and NOT re-derived or measured: source_phase [2,2] (the 16-line offset), the profile, the white-balance reference gains (the X100F AUTO white balance may differ) and the film-relative behaviour. The lens-correction and tone-curve calibration these functions read is in flash_calibration."
+    },
+    "flash_calibration": {
+      "basis": "Synthetic, not camera values; the X100F layout differs from the X-T20's and was re-derived statically. The X100F keeps one configuration store in RAM at 0x2c68000 (pointer 0xfd50b4, set at 0xcc0120; the X-T20 pointer is 0xffb164), read by 0xcbf9f8 (byte) and 0xcbfd6c (u16) through the remapper 0xcbf8c4: keys 0x19000..0x1cf00 and 0x1a3400..0x1b64ff are shifted by the destination byte at 0x106fcc4 (0, 1 or 2; assumed 0 here: identity). Flash source: the per-camera region whose first block is 0x384 (word 0xf3096c of the descriptor 0xf308fc; 0xcc0f4c reads block = 0x384 + (offset >> 16)), so flash = 0x3840000 + store offset. This reproduces the block reads seen in the bring-up (0x391..0x394 from items 0xdc300..0x108300, 0x39d from item 0x190200) and corrects its 0x380 base. The store is filled by 0xcc0120 (0xcc1188 loads 0x0..0xd0000), by 0xc872c0 (sixteen items) and by 0xcc0268..0xcc02cc (three 0x13100-byte variants of the 0x1a3400 area from region offsets 0x1a3400, 0x1b6500 and 0x1c9600).",
+      "records": [
+        {
+          "flash": 59094348,
+          "data": "00000000",
+          "basis": "Lens correction enables, all clear. The X100F enable function is 0x15cbf80 (X-T20 0x160c730; same prologue and the same object tests at +0x418 / +0x28): it reads bit n of store key 0x1b54c (0x1b400 + 0x14c, via 0xcbf9f8 at 0x15cc00c; the X-T20 key is 0x1a3a4c), n from 0x15cbf38, and bytes 0x1a45c1 / 0x1a8dc1 (X-T20 0x1c59c1) only when a bit is set. Flash 0x3840000 + 0x1b54c = 0x385b54c. With erased bits the X-T20 first resizer job takes erased coefficients and stops; the X100F resizer set-up 0xc69004 (X-T20 0xc6cccc) is the matching refuser. Caveat: key 0x1b54c lies in the settings part of the store (offset below 0xd0000), so a run that supplies a settings profile may overwrite these bytes."
+        },
+        {
+          "flash": 60732928,
+          "data": "000849089208dc0825096f09b809020a4b0a950ade0a280b710bbb0b040c4e0c970ce10c2a0d740dbd0d070e500e9a0ee30e2d0f760fc00f",
+          "basis": "Development tone curve entry 0: 28 u16 values rising evenly from 0x800 to 0xfc0 (the X-T20 values, borrowed). The X100F fetcher is the function around 0x15cc464 (X-T20 0x160cb70); it calls the table reader 0x1512fa0 (X-T20 0x154d1c4), which forms the key 0x1ab600 + 56*a + 840*b + 5040*c (0x15134e8..0x1513528: 0x1a8000 + 0x3600 plus the same strides as the X-T20's 0x1cc000) and reads 28 u16 through 0xcbfd6c; entry 0 holds for a = b = c = 0. Key 0x1ab600 is in the 0x1a3400 variant area, destination 0: flash 0x3840000 + 0x1ab600 = 0x39eb600 (block 0x39e, the block the bring-up saw rewritten). 0x1529af8 (X-T20 0x1563e4c) programs the curve into 0xfffa9048..0xfffa9088. The a/b/c index bytes (key 0x1ac68 in the settings part) read erased, as the X-T20's do; if the X100F code uses 0xff the entry moves, which the X-T20 parity argument cannot exclude."
+        }
+      ]
+    },
+    "zone_statistics": {
+      "zone_sums": [
+        144736,
+        383321,
+        33695
+      ],
+      "exposure": {
+        "select": 4,
+        "low": 29,
+        "high": 30,
+        "reference": 1566,
+        "basis": "Section 6 0x17f67f4 builds the register-bus block 0x1a36c40 that 0xc35254 sends with frame count 8 (0x16b76fc): in REC eight writes to select 4, registers 0x1d..0x24, the u16 value repeated four times as low/high byte pairs (0x1d low, 0x1e high). The value grows as the scene darkens (emulator wall/half/quarter/black pictures 1566/2951/3843/3890; value x radiance about constant, capped at 3890), and the camera holds 3936 with the lens cap on and 3316/3207 in two lit live-view dumps: an integration time. Declared approximation, not measured: the zone sums scale linearly with it, and 1566, the value the AE reaches on the emulated wall picture whose sums are the measured ones, is the reference at which the declared sums hold."
+      },
+      "buffers": [
+        {
+          "output": 464,
+          "asset": "xt20-211-statistics-window",
+          "sha256": "63ffb961adf0066f4c80ec5ea5e35c521cea2780edf88e5fa3e016d91bc3f7c0",
+          "light_words": [
+            0,
+            2,
+            4,
+            8,
+            10,
+            12,
+            16,
+            18,
+            20,
+            24,
+            26,
+            28,
+            32,
+            34,
+            36,
+            40,
+            42,
+            44,
+            48,
+            50,
+            52,
+            56,
+            58,
+            60,
+            64,
+            66,
+            68
+          ],
+          "basis": "Borrowed unchanged from the X-T20 2.11 second statistics window buffer, not measured on an X100F. Measured: the second statistics window buffer (+0x1d0, 0x3f481360 in the first half, 80 u32) of the same s2 REC capture, first half, copied unchanged. Words 0/2/4 are red/green/blue sums of a window of about 4.4 zones (641739 / 1700693 / 150556); nine smaller windows follow at stride 8 (red, green, blue at +0/+2/+4), and word 74 reads 365..368 in every scene. On the XP4 board (previous lens inputs) this buffer alone moves AE record field +0x10e (setter 0xd289dc, struct 0x1d09168) from -595 to 196 at the 170M write (camera s2: 53, offset as the zone-sum fields); the coarse 8x8 planes (+0x2670), the 256-bin histogram (+0x3290) and the other buffers left the record unchanged. The declared light sums are the red/green/blue words +0/+2/+4 of records 0..8 (word indices 0, 2, 4 .. 64, 66, 68), which follow the scene light like the zone sums; record 9's word 74 reads 365..368 in every scene and is not a light sum, and every other word is 0."
+        }
+      ],
+      "basis": "Borrowed from the X-T20 2.11 hardware inputs (same X-Processor Pro SoC and, per the X100F catalog notes, the same X-Trans III sensor); not measured on an X100F. Measured X-T20 mean zone sums, declared uniform. X100F locations: the statistics engine is the same SoC block 0xfff54000 (X100F pointer word 0x19c0808, X-T20 0x1a29850). The X100F buffers sit in a shifted high memory map (0x3fc8xxxx where the X-T20 uses 0x3f48xxxx; 20 movt uses each): the alternating half pair base / base + 0x3690 is built at 0x1656160 (X-T20 0x1698df4), and its other three users 0x165b74c, 0x165c0e4, 0x1701d64 correspond to X-T20 0x16a06e8, 0x16a1080, 0x174d7f0. The exposure block builder 0x179fcbc (X-T20 0x17f67f4) is masked-identical apart from addresses, so select 4 / registers 0x1d..0x24 are expected to hold (the register values themselves were not read); the block is at 0x19ccc40 (X-T20 0x1a36c40) and the sender is 0xc316d8 (X-T20 0xc35254). The zone sums and the exposure reference 1566 are the X-T20 measurements, not re-measured; whether the X100F AE reaches that integration time on the wall is unknown. The completion function (X-T20 0x1698dd0) was not matched individually."
+    },
+    "live_view_image": {
+      "unit": 4294270976,
+      "lines": 480,
+      "ycbcr": [
+        73,
+        114,
+        138
+      ],
+      "basis": "Borrowed from the X-T20 2.11 hardware inputs (same X-Processor Pro SoC and, per the X100F catalog notes, the same X-Trans III sensor); not measured on an X100F. Live-view output unit 1 (0xfff56000; X100F pointer word 0x19c0830, X-T20 0x1a29878) is the same SoC block. The X100F per-frame color-unit function 0x152fd70 (X-T20 0x156adbc) has the same shape. The X100F buffer addresses were not located (the X-T20's 0xa7d6000 + 0x180000*k has no literal counterpart) and the X100F LCD scan size was not verified. Y 73, Cb 114, Cr 138 are the X-T20 measurements. Measured, uniform scene: X-T20 2.11 REC live view of the evenly lit wall (s2, 2026-10-29), the same capture as zone_statistics. Live-view output unit 1 (0xfff56000) holds the buffer address at +0xc0 and the line width at +0xc4 (0x2d0 = 720 pixels); on the XP4 board the firmware moves +0xc0 through 0xa7d6000 + 0x180000*k (k < 4) between frames and the display output scans out the buffer finished last. The camera's four buffers hold 720x480 packed 4:2:2 (Y0 Y1 Cb Cr, stride 1440): mean Y 73 (sd 26: texture and vignetting), Cb 114, Cr 138 in every buffer; with the lens cap on (s1) Y is 0 and Cb/Cr 128, so the range is full. Declared uniform: every pixel holds the means. The image the camera keeps below line 480 is not written.",
+      "film": {
+        "basis": "Borrowed from the X-T20 2.11 hardware inputs (same X-Processor Pro SoC and, per the X100F catalog notes, the same X-Trans III sensor); not measured on an X100F. Declared, inverted from the measurement above. X-T20 2.11's MAIN pipeline reprograms the color unit 0xfff47000 from its parameter structure (0x1a52198) before every live-view frame (caller 0x156ade0, every 880000 ticks; the copies at 0xfffac000 and 0xfffa9000 receive no writes in REC), so the live-view image is developed with the words the unit holds. The scene is the 14-bit linear light (R, G, B) that the PROVIA film words the firmware programs by default turn into the measured Y 73, Cb 114, Cr 138 at the live AUTO white balance the firmware converges to for the declared zone statistics (gains 1138, 604, 1096). Another film simulation or white balance changes the image from there; the camera's film, white balance and live gains at the measurement were not recorded, so this inversion is declared, not measured.",
+        "linear_rgb": [
+          1015,
+          764,
+          577
+        ],
+        "white_balance_reference": [
+          1138,
+          604,
+          1096
+        ],
+        "camera_raw_radiance": {
+          "basis": "Declared approximation, not measured: the per-site light in camera space of the wall measured for the scene statistics above (2026-10-29), from its zone means 144736/383321/33695 divided by the X-Trans site counts 1:2.5:1 (0.944:1:0.220), scaled to the wall's green 764. Assumes the zone sums are plain sums of raw sites. That the wall was lit by a warm lamp is an inference: neutral targets shot on the camera under a warm LED (2026-11-05) gave per-site ratios 0.81:1:0.245 and under daylight 0.405:1:0.73, and the wall's ratios lie near the lamp. The camera's own per-site light on the wall was not read. A camera-raw picture is relative to this light; its white balance is computed by the firmware's own AUTO white balance, not injected.",
+          "radiance": [
+            721,
+            764,
+            168
+          ]
+        }
+      }
+    },
+    "i2c_parts": [
+      {
+        "address": 114,
+        "basis": "Part at 0x72 on bus 0 (device 5 of the X100F I2C descriptor table 0xeafc78; descriptor bytes address, flag, bus = 0x72, 1, 0; the X-T20 lists 0x72 as device 5 on bus 1 and never calls it). The only driver is 0xd28878(0, buf, len), called from the register-shadow writer 0xd265b8 (callers 0xd266c8 and 0xd26744; eight field setters 0xd269f4..0xd26f3c): it writes five bytes (start register plus four data bytes) through 0xc4f55c, masked against shadow bytes at 0x107302c with the keep-mask table 0xf42d14 (ff ff ff ff 03 03 03 03). The X100F never reads it. An ACK-only part suffices; no registers are declared. Its identity (probably the fixed-lens shutter or iris driver) is not established. Address 0x65 seen in the bring-up was not found in any descriptor and is NOT declared.",
+        "bus": 0,
+        "little_endian": true,
+        "registers": [],
+        "select_mask": 255,
+        "width": 1
+      }
     ]
   }
 }
