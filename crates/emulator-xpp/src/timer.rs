@@ -6,6 +6,19 @@
 //! at its expiry (X-T20 2.11 kernel 0x59710 sets it for mode 1, and 0x5a1b4
 //! then writes reload 0). Channel blocks at `+0x100 + n*0x10` hold the count,
 //! the reload and two retained words. The counting law is the XP4 one.
+//!
+//! Configuration bits 0-3 select a mode the model does not count on the tick
+//! clock. Only X100F 2.12 writes them: at REC start-up its driver sets
+//! channel 0 to 0x100c and channel 9 to 0xd (kernel setters 0x59a80/0x599fc
+//! for bits 0-1 and 0x5992c, which ORs 0xc into bits 2-3), both with bit 16
+//! clear, count 0, reload 0 and the retained words 0x80000000 / 0xffffffff.
+//! Every interval, one-shot and PWM channel of X-T20 2.11 and X100F 2.12 has
+//! bits 0-3 clear. Counted on the tick clock with reload 0 such a channel
+//! would expire on every tick, and it is never serviced: the cores keep
+//! executing four instructions per tick through it. The model holds the
+//! channel count (an input-clocked mode with no declared input) and raises
+//! no expiries; reads return the held count, which for reload 0 is also the
+//! count the tick law gives.
 use fujimod_emulator_xp4_io::interval_timers::Counter;
 
 /// Register window size in bytes.
@@ -13,6 +26,8 @@ pub const WINDOW: u32 = 0x200;
 const CHANNELS: usize = 16;
 /// Configuration bit selecting one-shot counting.
 const ONE_SHOT: u32 = 1 << 4;
+/// Configuration bits selecting a mode that is not counted on the tick clock.
+const HELD_MODE: u32 = 0xf;
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -60,20 +75,63 @@ impl TickTimers {
         }
         Ok(())
     }
+    /// Whether channel `n` counts on the tick clock.
+    fn ticking(&self, n: usize) -> bool {
+        self.configuration[n] & HELD_MODE == 0
+    }
     pub fn next_event_tick(&self, _now: u64) -> Option<u64> {
-        self.counters.iter().filter_map(|c| c.next).min()
+        self.counters
+            .iter()
+            .enumerate()
+            .filter(|&(n, _)| self.ticking(n))
+            .filter_map(|(_, c)| c.next)
+            .min()
+    }
+    /// Channels whose expiry only pulses an interrupt line that is disabled
+    /// at the interrupt controller (`enabled(irq) == Some(false)`): periodic,
+    /// counting on the tick clock, routed. One-shot channels change their own
+    /// state at expiry and are never quiet.
+    pub fn quiet_channels(&self, mut enabled: impl FnMut(usize) -> Option<bool>) -> u16 {
+        (0..CHANNELS)
+            .filter(|&n| {
+                self.counters[n].next.is_some()
+                    && self.ticking(n)
+                    && self.configuration[n] & ONE_SHOT == 0
+                    && self.irqs[n].is_some_and(|irq| enabled(irq) == Some(false))
+            })
+            .fold(0, |bits, n| bits | 1 << n)
+    }
+    /// The next tick at which the timers must be advanced: the next expiry of
+    /// a channel outside `quiet`, or `recheck` while a quiet channel runs.
+    /// Advancing late is exact for a quiet channel: its missed expiries
+    /// collapse into one pulse ([`Self::tick`]), and a disabled line only
+    /// latches pending, which one pulse sets as well as many.
+    pub fn next_event_tick_quiet(&self, quiet: u16, recheck: u64) -> Option<u64> {
+        let loud = self
+            .counters
+            .iter()
+            .enumerate()
+            .filter(|&(n, _)| self.ticking(n) && quiet & (1 << n) == 0)
+            .filter_map(|(_, c)| c.next)
+            .min();
+        let quiet_running = (0..CHANNELS)
+            .any(|n| quiet & (1 << n) != 0 && self.ticking(n) && self.counters[n].next.is_some());
+        loud.into_iter()
+            .chain(quiet_running.then_some(recheck))
+            .min()
     }
     pub fn next_interrupt_tick(&self, mut admits: impl FnMut(usize) -> bool) -> Option<u64> {
         self.counters
             .iter()
             .enumerate()
+            .filter(|&(n, _)| self.ticking(n))
             .filter_map(|(n, c)| c.next.filter(|_| self.irqs[n].is_some_and(&mut admits)))
             .min()
     }
     pub fn tick(&mut self, now: u64) -> Vec<usize> {
         let mut fired = Vec::new();
         for (channel, c) in self.counters.iter_mut().enumerate() {
-            if !c.expire(now) {
+            if self.configuration[channel] & HELD_MODE != 0 || !c.expire(now) {
                 continue;
             }
             if self.configuration[channel] & ONE_SHOT != 0 {
@@ -104,7 +162,14 @@ impl TickTimers {
                     let select = !(value >> 16) & 0xffff;
                     for (channel, c) in self.counters.iter_mut().enumerate() {
                         if select & (1 << channel) != 0 {
-                            c.enable(now, value & (1 << channel) != 0);
+                            let on = value & (1 << channel) != 0;
+                            if self.configuration[channel] & HELD_MODE == 0 {
+                                c.enable(now, on);
+                            } else {
+                                // A held count stays as it is.
+                                c.enabled = on;
+                                c.next = on.then_some(now + u64::from(c.value) + 1);
+                            }
                         }
                     }
                 }
@@ -115,21 +180,33 @@ impl TickTimers {
                     .fold(0, |bits, (i, c)| bits | (u32::from(c.enabled) << i)))
             }
             0x10..0x50 => {
-                let word = &mut self.configuration[((offset - 0x10) / 4) as usize];
+                let channel = ((offset - 0x10) / 4) as usize;
                 if write {
-                    *word = value;
+                    let was = self.ticking(channel);
+                    let now_ticking = value & HELD_MODE == 0;
+                    self.configuration[channel] = value;
+                    let c = &mut self.counters[channel];
+                    if was {
+                        // Entering a held mode keeps the count reached so far.
+                        c.value = c.value(now);
+                    }
+                    if !was && now_ticking && c.enabled {
+                        // Leaving it counts on from the held count.
+                        c.next = Some(now + u64::from(c.value) + 1);
+                    }
                 }
-                Ok(*word)
+                Ok(self.configuration[channel])
             }
             0x100..WINDOW => {
                 let channel = ((offset - 0x100) / 0x10) as usize;
                 let c = &mut self.counters[channel];
                 match offset & 0xc {
                     0 => {
+                        let ticking = self.configuration[channel] & HELD_MODE == 0;
                         if write {
                             c.load(now, value);
                         }
-                        Ok(c.value(now))
+                        Ok(if ticking { c.value(now) } else { c.value })
                     }
                     4 => {
                         if write {
@@ -186,6 +263,62 @@ mod tests {
         );
         assert!(t.access(110, WINDOW, 4, false, 0).is_err());
         assert!(TickTimers::new(&[(16, 63)]).is_err());
+    }
+
+    #[test]
+    fn input_mode_channel_holds_and_never_expires() {
+        // X100F 2.12 REC start-up: channel 0 to 0x100c, count 0, reload 0, start.
+        let mut t = TickTimers::new(&[(0, 48), (15, 63)]).unwrap();
+        t.access(0, 0x10, 4, true, 0x100c).unwrap();
+        t.access(0, 0x100, 4, true, 0).unwrap();
+        t.access(0, 0x104, 4, true, 0).unwrap();
+        t.access(0, 0, 4, true, 0xfffe0001).unwrap();
+        assert_eq!(t.next_event_tick(0), None);
+        assert_eq!(t.next_interrupt_tick(|_| true), None);
+        assert_eq!(t.tick(1000), Vec::<usize>::new());
+        assert_eq!(t.access(1000, 0x100, 4, false, 0).unwrap(), 0);
+        assert_eq!(t.access(1000, 0, 4, false, 0).unwrap(), 1);
+        // Stopping and restarting a held channel keeps its count.
+        t.access(1000, 0x100, 4, true, 7).unwrap();
+        t.access(1500, 0, 4, true, 0xfffe0000).unwrap();
+        t.access(1600, 0, 4, true, 0xfffe0001).unwrap();
+        assert_eq!(t.access(1900, 0x100, 4, false, 0).unwrap(), 7);
+        t.access(1900, 0x100, 4, true, 0).unwrap();
+        // A plain interval mode counts on from the held count.
+        t.access(1000, 0x104, 4, true, 9).unwrap();
+        t.access(1000, 0x10, 4, true, 0x10000).unwrap();
+        assert_eq!(t.next_event_tick(1000), Some(1001));
+        assert_eq!(t.tick(1001), vec![48]);
+        assert_eq!(t.next_event_tick(1001), Some(1011));
+        // Re-entering the held mode keeps the count reached.
+        assert_eq!(t.access(1005, 0x100, 4, false, 0).unwrap(), 5);
+        t.access(1005, 0x10, 4, true, 0xd).unwrap();
+        assert_eq!(t.access(2000, 0x100, 4, false, 0).unwrap(), 5);
+        assert_eq!(t.next_event_tick(2000), None);
+    }
+
+    #[test]
+    fn quiet_channels_wait_for_the_recheck_and_pulse_once() {
+        // X100F 2.12: PWM channel 6 (0x15000), period 12 ticks, line 54 disabled.
+        let mut t = TickTimers::new(&[(6, 54), (15, 63)]).unwrap();
+        t.access(0, 0x28, 4, true, 0x15000).unwrap();
+        t.access(0, 0x160, 4, true, 0xc).unwrap();
+        t.access(0, 0x164, 4, true, 0xb).unwrap();
+        t.access(0, 0x4c, 4, true, 0x10000).unwrap();
+        t.access(0, 0x1f0, 4, true, 999).unwrap();
+        t.access(0, 0x1f4, 4, true, 999).unwrap();
+        t.access(0, 0, 4, true, 0x7fbf8040).unwrap();
+        let quiet = t.quiet_channels(|irq| Some(irq != 54));
+        assert_eq!(quiet, 1 << 6);
+        assert_eq!(t.quiet_channels(|_| None), 0);
+        assert_eq!(t.next_event_tick(0), Some(13));
+        assert_eq!(t.next_event_tick_quiet(quiet, 500), Some(500));
+        assert_eq!(t.next_event_tick_quiet(quiet, 5000), Some(1000));
+        // Advanced late, the quiet channel pulses once and keeps its phase.
+        assert_eq!(t.tick(500), vec![54]);
+        assert_eq!(t.next_event_tick(500), Some(505));
+        assert_eq!(t.access(500, 0x160, 4, false, 0).unwrap(), 4);
+        assert_eq!(t.tick(1000), vec![54, 63]);
     }
 
     #[test]

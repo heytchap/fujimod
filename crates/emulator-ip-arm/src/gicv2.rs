@@ -381,6 +381,11 @@ impl fujimod_emulator_devices::gic::InterruptController for Gic {
         }
         Ok((self.next_irq(core).is_some(), false))
     }
+    fn spi_enabled(&self, id: usize) -> Option<bool> {
+        (32..self.lines)
+            .contains(&id)
+            .then(|| self.enabled.iter().any(|core| core[id]))
+    }
     fn set_spi(&mut self, id: usize, high: bool) -> Result<(), String> {
         if !(32..self.lines).contains(&id) {
             return Err("GICv2 SPI outside configured lines".into());

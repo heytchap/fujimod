@@ -1834,6 +1834,11 @@ impl Host for Services<'_> {
             .and_then(|g| g.gic.set_spi(line as usize, level));
         self.remember(r);
     }
+    fn irq_enabled(&self, line: u32) -> Option<bool> {
+        self.interrupts
+            .as_ref()
+            .and_then(|g| g.gic.spi_enabled(line as usize))
+    }
     fn raise_irq(&mut self, cpu: usize, line: u32) -> Result<(), String> {
         if let Some(Some(controller)) = self.core_interrupts.get(cpu) {
             controller.inputs.pulse(line)?;
