@@ -1181,12 +1181,12 @@
                 { "offset": 0, "mask": 1 }
               ],
               "job": {
-                "start": { "offset": 4, "mask": 1 },
+                "start": { "offset": 4, "mask": 5 },
                 "stop": { "offset": 0, "mask": 1 },
                 "irq_route": 130,
                 "ticks": 144000
               },
-              "basis": "Still development engine of X-T20 2.11 (step marker 0x06023320): started by +0x04 bit 0; a run raises interrupt 130 until the handler 0x1560744 stops the engine with +0x00 bit 0. run ticks are xpro-lab's 3 ms engine step; no data moves."
+              "basis": "Still development engine of X-T20 2.11 (step marker 0x06023320). +0x04 bits 2..0 are the run mode: 0x1526e04 on X100F 2.12 (0x1561158 on X-T20 2.11) inserts the job's mode byte there, and no other write starts the engine. Mode 1 develops the read-out on both bodies (+0x18 = 0x1666602). X100F 2.12 runs a second pass in mode 6 on the developed picture (call 0x15c54b0, taken when context byte +0x1b79 = 3; +0x18 = 0x1343401, source = first destination + 24 lines), and the resizer reads that pass's output. Mode 2 is written by the reset 0x1526ac8 together with +0x14 = 2 and is followed by the stop handshake, so it is taken as no run. A write with bit 0 or bit 2 set therefore starts a run; this is a model reading of the mode field, not a measured decode. A run raises interrupt 130 until the handler 0x1560744 stops the engine with +0x00 bit 0. run ticks are xpro-lab's 3 ms engine step."
             },
             {
               "base": 4294545408,

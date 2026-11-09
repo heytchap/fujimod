@@ -203,6 +203,10 @@ pub enum Work {
     /// The resizer.
     Resize,
 }
+/// Run mode field (bits 2..0) of the development engine: modes with bit 0
+/// set develop the read-out; mode 6, X100F 2.12's second pass on the
+/// developed picture, is declared a copy of its source window.
+const DEVELOP_MODE: u64 = 0x04;
 const DEVELOP_SOURCE: u64 = 0x08;
 const DEVELOP_SOURCE_STRIDE: u64 = 0x0c;
 const DEVELOP_SIZE: u64 = 0x14;
@@ -219,6 +223,14 @@ const RESIZE_DESTINATION_STRIDE: u64 = 0xcc;
 const RESIZE_FORMAT: u64 = 0x100;
 /// Packed 4:2:2 in and out, the format of a shot's jobs.
 const RESIZE_PACKED_422: u32 = 0x1100_0002;
+/// The same with bits 24 and 28 clear: X100F 2.12's main still job. The
+/// shared job wrapper (0xcb76d0, X-T20 0xccf250) takes bits 24/28 from the
+/// bytes +0x9d/+0x9c of the optional correction block and sets both when the
+/// caller passes none, together with a unity table at +0x40..+0xb8; the X100F
+/// passes a block with both bytes 0 and a falling table. The bits read as
+/// the bypass of that correction stage, which is not modeled. Input and
+/// output format words +0xd4/+0xd8 are the same in both bodies.
+const RESIZE_PACKED_422_CORRECTED: u32 = 0x0000_0002;
 /// The same with bits 16 and 20 set: X-T20 2.11 playback (0x1548040) sets
 /// them from request bytes +0x32 and +0x31 when it magnifies the decoded
 /// picture to the display. Their effect is not modeled; the layout is
@@ -472,6 +484,25 @@ impl Block {
         let address = |o| u64::from(word(o));
         let stride = |o| word(o) as usize * 2;
         let (rows, destination, destination_stride) = match work {
+            Work::Develop { .. } if word(DEVELOP_MODE) & 7 == 6 => {
+                let (lines, width) = crate::development::size(word(DEVELOP_SIZE));
+                let source_stride = stride(DEVELOP_SOURCE_STRIDE);
+                if source_stride < 2 * width {
+                    return Err("Unsupported still pass geometry".into());
+                }
+                let source = cx.ram_bytes(
+                    address(DEVELOP_SOURCE),
+                    source_stride * (lines - 1) + 2 * width,
+                )?;
+                let rows = (0..lines)
+                    .map(|y| source[y * source_stride..y * source_stride + 2 * width].to_vec())
+                    .collect();
+                (
+                    rows,
+                    address(DEVELOP_DESTINATION),
+                    stride(DEVELOP_DESTINATION_STRIDE),
+                )
+            }
             Work::Develop { phase } => {
                 let (lines, width) = crate::development::size(word(DEVELOP_SIZE));
                 let source_stride = stride(DEVELOP_SOURCE_STRIDE);
@@ -506,7 +537,12 @@ impl Block {
                 )
             }
             Work::Resize => {
-                if ![RESIZE_PACKED_422, RESIZE_PACKED_422_PLAYBACK].contains(&word(RESIZE_FORMAT)) {
+                if ![
+                    RESIZE_PACKED_422,
+                    RESIZE_PACKED_422_CORRECTED,
+                    RESIZE_PACKED_422_PLAYBACK,
+                ]
+                .contains(&word(RESIZE_FORMAT)) {
                     return Err(format!(
                         "Unmodeled resizer format {:#x}",
                         word(RESIZE_FORMAT)
@@ -1869,6 +1905,38 @@ mod tests {
         advance(&mut resizer, &mut h, 60);
         let magnified = &h.ram[0x8000..0x8000 + 24 * 12];
         assert!(magnified.chunks(4).all(|p| p == pixel));
+        // X100F 2.12's main job: correction bypass bits 24/28 clear.
+        h.ram[0x8000..0x8000 + 24 * 12].fill(0);
+        write(&mut resizer, &mut h, 0xfffc3100, RESIZE_PACKED_422_CORRECTED);
+        write(&mut resizer, &mut h, 0xfffc3004, 1);
+        advance(&mut resizer, &mut h, 80);
+        assert!(h.ram[0x8000..0x8000 + 24 * 12].chunks(4).all(|p| p == pixel));
+        // X100F 2.12's second pass (mode 6) copies its window; mode 2 runs nothing.
+        let mut pass = block(0xfff98000)
+            .with_job(Job { start: (4, 5), ..job })
+            .unwrap()
+            .with_work(Work::Develop { phase: (2, 2) })
+            .unwrap();
+        for (offset, value) in [
+            (0x08, 0x4010),
+            (0x0c, 16),
+            (0x14, 0xa_0009),
+            (0x1c, 0x6000),
+            (0x20, 12),
+        ] {
+            write(&mut pass, &mut h, 0xfff98000 + offset, value);
+        }
+        write(&mut pass, &mut h, 0xfff98004, 0x22_0002);
+        assert_eq!(pass.next_deadline(80), None);
+        write(&mut pass, &mut h, 0xfff98004, 0x22_0006);
+        advance(&mut pass, &mut h, 100);
+        assert_eq!(pass.state.status, 1);
+        for y in 0..11 {
+            assert_eq!(
+                h.ram[0x6000 + 24 * y..0x6000 + 24 * y + 20],
+                developed[16 + 32 * y..16 + 32 * y + 20]
+            );
+        }
     }
 
     #[test]
