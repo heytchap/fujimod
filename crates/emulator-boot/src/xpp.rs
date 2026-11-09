@@ -1154,6 +1154,9 @@ fn nodes(
                         None => development.white_balance_reference,
                     });
                 }
+                if development.second_pass {
+                    law["second_pass"] = json!(true);
+                }
                 if let Some(tone) = development.tone {
                     if development.color.is_none() {
                         return Err("a still tone unit needs the still color unit".into());
@@ -2432,6 +2435,7 @@ mod tests {
             color: None,
             tone: None,
             white_balance_reference: None,
+            second_pass: false,
         });
         let (starts, assets) = (starts(), assets());
         let inputs = Inputs {

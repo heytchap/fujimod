@@ -288,6 +288,14 @@ const RESIZE_DESTINATION_STRIDE: u64 = 0xcc;
 const RESIZE_FORMAT: u64 = 0x100;
 /// Packed 4:2:2 in and out, the format of a shot's jobs.
 const RESIZE_PACKED_422: u32 = 0x1100_0002;
+/// The same with bits 24 and 28 clear: X100F 2.12's main still job. The
+/// shared job wrapper (0xcb76d0, X-T20 0xccf250) takes bits 24/28 from the
+/// bytes +0x9d/+0x9c of the optional correction block and sets both when the
+/// caller passes none, together with a unity table at +0x40..+0xb8; the X100F
+/// passes a block with both bytes 0 and a falling table. The bits read as
+/// the bypass of that correction stage, which is not modeled. Input and
+/// output format words +0xd4/+0xd8 are the same in both bodies.
+const RESIZE_PACKED_422_CORRECTED: u32 = 0x0000_0002;
 /// The same with bits 16 and 20 set: X-T20 2.11 playback (0x1548040) sets
 /// them from request bytes +0x32 and +0x31 when it magnifies the decoded
 /// picture to the display. Their effect is not modeled; the layout is
@@ -404,6 +412,8 @@ pub struct Block {
     /// The still tone unit's words (matrix, curves and brightness table of the
     /// still law), for a development job.
     tone: Option<Published>,
+    /// X100F 2.12's mode-6 second pass copies its window (declared per body).
+    second_pass: bool,
     /// The configured phase applies to the raster named by the sensor port.
     /// Other source addresses carry the zero-phase X-Trans memory layout.
     readout_port: Option<crate::imaging::ReadoutPort>,
@@ -464,6 +474,7 @@ impl Block {
             published: None,
             color: None,
             tone: None,
+            second_pass: false,
             readout_port: None,
             film_exposure: None,
             film_light: None,
@@ -534,6 +545,16 @@ impl Block {
             return Err("Only a development job reads a color unit".into());
         }
         self.color = Some((words, reference));
+        Ok(self)
+    }
+    /// Declare that this development engine's mode-6 run is a second pass over
+    /// the developed picture (X100F 2.12), modeled as a copy of its window.
+    /// Without it a mode-6 run develops like any other, as on the X-T20.
+    pub fn with_second_pass(mut self) -> Result<Self, String> {
+        if !matches!(self.work, Some(Work::Develop { .. })) {
+            return Err("Only a development job has a second pass".into());
+        }
+        self.second_pass = true;
         Ok(self)
     }
     /// Develop with the matrix and curves of the still tone unit's published
@@ -633,6 +654,25 @@ impl Block {
         let stride = |o| word(o) as usize * 2;
         let (rows, destination, destination_stride) = match work {
             Work::Audio => return Err("The audio converter converts through its own path".into()),
+            Work::Develop { .. } if self.second_pass && word(DEVELOP_CONTROL) & 7 == 6 => {
+                let (lines, width) = crate::development::size(word(DEVELOP_SIZE));
+                let source_stride = stride(DEVELOP_SOURCE_STRIDE);
+                if source_stride < 2 * width {
+                    return Err("Unsupported still pass geometry".into());
+                }
+                let source = cx.ram_bytes(
+                    address(DEVELOP_SOURCE),
+                    source_stride * (lines - 1) + 2 * width,
+                )?;
+                let rows = (0..lines)
+                    .map(|y| source[y * source_stride..y * source_stride + 2 * width].to_vec())
+                    .collect();
+                (
+                    rows,
+                    address(DEVELOP_DESTINATION),
+                    stride(DEVELOP_DESTINATION_STRIDE),
+                )
+            }
             Work::Develop { phase } => {
                 if word(DEVELOP_MODE) == DEVELOP_RAW_OUTPUT
                     && word(DEVELOP_CONTROL) & 7 == 7
@@ -679,7 +719,12 @@ impl Block {
                 )
             }
             Work::Resize => {
-                if ![RESIZE_PACKED_422, RESIZE_PACKED_422_PLAYBACK].contains(&word(RESIZE_FORMAT)) {
+                if ![
+                    RESIZE_PACKED_422,
+                    RESIZE_PACKED_422_CORRECTED,
+                    RESIZE_PACKED_422_PLAYBACK,
+                ]
+                .contains(&word(RESIZE_FORMAT)) {
                     return Err(format!(
                         "Unmodeled resizer format {:#x}",
                         word(RESIZE_FORMAT)
@@ -2142,6 +2187,62 @@ mod tests {
         advance(&mut resizer, &mut h, 60);
         let magnified = &h.ram[0x8000..0x8000 + 24 * 12];
         assert!(magnified.chunks(4).all(|p| p == pixel));
+        // X100F 2.12's main job: correction bypass bits 24/28 clear.
+        h.ram[0x8000..0x8000 + 24 * 12].fill(0);
+        write(&mut resizer, &mut h, 0xfffc3100, RESIZE_PACKED_422_CORRECTED);
+        write(&mut resizer, &mut h, 0xfffc3004, 1);
+        advance(&mut resizer, &mut h, 80);
+        assert!(h.ram[0x8000..0x8000 + 24 * 12].chunks(4).all(|p| p == pixel));
+        // X100F 2.12's second pass (mode 6) copies its window; mode 2 runs nothing.
+        let mut pass = block(0xfff98000)
+            .with_job(Job { start: (4, 5), ..job })
+            .unwrap()
+            .with_work(Work::Develop { phase: (2, 2) })
+            .unwrap();
+        // Without the declared second pass (the X-T20), mode 6 does not copy.
+        let mut plain = block(0xfff98000)
+            .with_job(Job { start: (4, 5), ..job })
+            .unwrap()
+            .with_work(Work::Develop { phase: (2, 2) })
+            .unwrap();
+        pass = pass.with_second_pass().unwrap();
+        for (offset, value) in [
+            (0x08, 0x4010),
+            (0x0c, 16),
+            (0x14, 0xa_0009),
+            (0x1c, 0x6000),
+            (0x20, 12),
+        ] {
+            write(&mut pass, &mut h, 0xfff98000 + offset, value);
+        }
+        write(&mut pass, &mut h, 0xfff98004, 0x22_0002);
+        assert_eq!(pass.next_deadline(80), None);
+        write(&mut pass, &mut h, 0xfff98004, 0x22_0006);
+        advance(&mut pass, &mut h, 100);
+        assert_eq!(pass.state.status, 1);
+        for y in 0..11 {
+            assert_eq!(
+                h.ram[0x6000 + 24 * y..0x6000 + 24 * y + 20],
+                developed[16 + 32 * y..16 + 32 * y + 20]
+            );
+        }
+        h.ram[0x6000..0x6000 + 24 * 12].fill(0xee);
+        for (offset, value) in [
+            (0x08, 0x4010),
+            (0x0c, 16),
+            (0x14, 0xa_0009),
+            (0x1c, 0x6000),
+            (0x20, 12),
+        ] {
+            write(&mut plain, &mut h, 0xfff98000 + offset, value);
+        }
+        write(&mut plain, &mut h, 0xfff98004, 0x22_0006);
+        advance(&mut plain, &mut h, 100);
+        assert_ne!(
+            h.ram[0x6000..0x6000 + 20],
+            developed[16..36],
+            "mode 6 without second_pass must not copy"
+        );
     }
 
     #[test]

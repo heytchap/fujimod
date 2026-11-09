@@ -1346,6 +1346,10 @@ pub struct StillDevelopment {
     /// neutral; the color unit's programmed gains act by their ratio to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub white_balance_reference: Option<[u32; 3]>,
+    /// The development engine's mode-6 run is a second pass over the developed
+    /// picture (X100F 2.12), modeled as a copy of its window.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub second_pass: bool,
 }
 
 /// Declared body calibration records in flash: bytes the firmware reads

@@ -158,6 +158,9 @@ pub enum BlockWork {
         /// Reference (R, G, B) gains at which the declared scene renders neutral.
         #[serde(default)]
         white_balance: Option<[u32; 3]>,
+        /// The engine's mode-6 run is a second pass over the developed picture.
+        #[serde(default)]
+        second_pass: bool,
     },
     /// The resizer.
     Resize { profile: String },
@@ -1056,13 +1059,18 @@ pub fn build(
                 }
                 if let Some(work) = work {
                     let film = color.is_some();
+                    let mut second_pass_pending = false;
                     let (profile, law, reads_color) = match work {
                         BlockWork::Develop {
                             profile,
                             phase,
                             color,
+                            second_pass,
                             ..
-                        } => (profile, blocks::Work::Develop { phase }, color.is_some()),
+                        } => {
+                            second_pass_pending = second_pass;
+                            (profile, blocks::Work::Develop { phase }, color.is_some())
+                        }
                         BlockWork::Resize { profile } => (profile, blocks::Work::Resize, film),
                     };
                     let expected = if reads_color {
@@ -1075,6 +1083,9 @@ pub fn build(
                         return Err(format!("unknown still development profile {profile}"));
                     }
                     model = model.with_work(law)?;
+                    if second_pass_pending {
+                        model = model.with_second_pass()?;
+                    }
                     if media && matches!(law, blocks::Work::Develop { .. }) {
                         model = model.with_readout_port(
                             readout_port

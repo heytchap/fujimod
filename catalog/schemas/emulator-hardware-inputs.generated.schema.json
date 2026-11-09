@@ -3278,6 +3278,10 @@
           "minimum": 0,
           "type": "integer"
         },
+        "second_pass": {
+          "description": "The development engine's mode-6 run is a second pass over the developed\npicture (X100F 2.12), modeled as a copy of its window.",
+          "type": "boolean"
+        },
         "source_phase": {
           "description": "X-Trans site (line, sample) of the development engine's first source\nsample.",
           "maxItems": 2,
