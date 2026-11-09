@@ -1,8 +1,8 @@
 //! X-Processor Pro topology on the shared native execution graph.
 //! The caller supplies checked wiring, assets, and physical contact inputs.
 use crate::{
-    adc, blocks, boot, clocks, display, dram, encoder, face, flash, h264, i2c, imaging, keys, lens,
-    power, resets, sd, serial, shutter, statistics, sync, timer, touch_xt20,
+    adc, blocks, boot, clocks, display, dram, encoder, face, flash, focus, h264, i2c, imaging, keys,
+    lens, power, resets, sd, serial, shutter, statistics, sync, timer, touch_xt20,
 };
 use fujimod_catalog_configuration::RunEngine;
 use fujimod_emulator::board::{
@@ -407,6 +407,23 @@ pub enum Model {
         base: u64,
         irq: u32,
     },
+    /// Focus stepping-motor driver on a chip select of a serial port, with
+    /// the port's other peer; follows the GPIO and reset-gate nodes.
+    FocusPort {
+        base: u64,
+        peer: Peer,
+        select: (usize, usize),
+        command: (u32, u32),
+        steps: u32,
+        reverse: u32,
+        done_line: usize,
+        sensor: (usize, usize),
+        sensor_line: usize,
+        start: i64,
+        sensor_from: i64,
+        step_ticks: u64,
+        pulse_ticks: u64,
+    },
     /// Shutter motor and sensors on the GPIO banks; follows the GPIO node.
     Shutter {
         mode: (usize, usize),
@@ -668,6 +685,34 @@ fn hex(text: &str) -> Result<Vec<u8>, String> {
                 .ok_or_else(|| "live-view host image is not hexadecimal".to_string())
         })
         .collect()
+}
+
+/// A serial port with its declared peer.
+fn serial_port(base: u64, peer: Peer) -> Result<serial::DiscoveryPort, String> {
+    let mut clock = None;
+    let peer = match peer {
+        Peer::None => serial::Peer::None,
+        Peer::Idle => serial::Peer::Idle,
+        Peer::Registers {
+            registers,
+            clock: c,
+        } => {
+            clock = c;
+            let mut values = vec![0; serial::PEER_REGISTERS];
+            for (register, value) in registers {
+                *values
+                    .get_mut(usize::from(register))
+                    .ok_or("X-Processor Pro serial peer register out of range")? = value;
+            }
+            serial::Peer::Registers(values)
+        }
+        Peer::Frames { registers } => serial::Peer::Frames(registers.into_iter().collect()),
+    };
+    let mut port = serial::DiscoveryPort::attached(base, peer)?;
+    if let Some(clock) = clock {
+        port = port.with_clock(clock)?;
+    }
+    Ok(port)
 }
 
 pub fn build(
@@ -949,33 +994,7 @@ pub fn build(
                 Box::new(serial::ConfigurationPort::new(base)?),
             )?,
             Model::SerialPort { base, peer } => {
-                let mut clock = None;
-                let peer = match peer {
-                    Peer::None => serial::Peer::None,
-                    Peer::Idle => serial::Peer::Idle,
-                    Peer::Registers {
-                        registers,
-                        clock: c,
-                    } => {
-                        clock = c;
-                        let mut values = vec![0; serial::PEER_REGISTERS];
-                        for (register, value) in registers {
-                            *values
-                                .get_mut(usize::from(register))
-                                .ok_or("X-Processor Pro serial peer register out of range")? =
-                                value;
-                        }
-                        serial::Peer::Registers(values)
-                    }
-                    Peer::Frames { registers } => {
-                        serial::Peer::Frames(registers.into_iter().collect())
-                    }
-                };
-                let mut port = serial::DiscoveryPort::attached(base, peer)?;
-                if let Some(clock) = clock {
-                    port = port.with_clock(clock)?;
-                }
-                devices.register(base, serial::REGISTERS, Box::new(port))?
+                devices.register(base, serial::REGISTERS, Box::new(serial_port(base, peer)?))?
             }
             Model::Adc {
                 base,
@@ -1516,6 +1535,44 @@ pub fn build(
                     fujimod_emulator_ip_dmp::smaph::PixmapReadback::RotatesChannels,
                 )?),
             )?,
+            Model::FocusPort {
+                base,
+                peer,
+                select,
+                command,
+                steps,
+                reverse,
+                done_line,
+                sensor,
+                sensor_line,
+                start,
+                sensor_from,
+                step_ticks,
+                pulse_ticks,
+            } => {
+                let (_, lines) = gates.as_ref().ok_or("The focus driver follows the reset gates")?;
+                let model = focus::FocusPort::new(
+                    serial_port(base, peer)?,
+                    focus::Wiring {
+                        base,
+                        select,
+                        command,
+                        steps,
+                        reverse,
+                        done_line,
+                        sensor,
+                        sensor_line,
+                    },
+                    focus::Timing {
+                        step: step_ticks,
+                        pulse: pulse_ticks,
+                    },
+                    focus::Geometry { start, sensor_from },
+                    pins.clone().ok_or("The focus driver follows the GPIO bank")?,
+                    lines.clone(),
+                )?;
+                devices.register(base, serial::REGISTERS, Box::new(model))?
+            }
             Model::Shutter {
                 mode,
                 motor,

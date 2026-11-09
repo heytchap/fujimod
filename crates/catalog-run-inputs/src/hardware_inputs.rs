@@ -482,6 +482,42 @@ pub struct PwmLinesInput {
     pub outputs: Vec<(u64, u64)>,
 }
 
+/// A focus stepping-motor driver on a chip select of a serial port (which
+/// may also carry another declared peer), its move-done line and the focus
+/// home sensor. Positions are in microsteps.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", schemars(rename = "ResetFocusMotor"))]
+pub struct FocusMotorInput {
+    /// Declared basis.
+    pub basis: String,
+    /// Serial port base address.
+    pub port: u64,
+    /// GPIO bank and pin of the chip select (active low output).
+    pub select: (u64, u64),
+    /// A send word is a move when `word & mask == value`: mask and value.
+    pub command: (u64, u64),
+    /// Bits of a move word holding the microstep count.
+    pub steps: u64,
+    /// Bit of a move word selecting the reverse direction.
+    pub reverse: u64,
+    /// External interrupt line of the move-done output.
+    pub done_line: u64,
+    /// Home sensor GPIO input as bank and pin.
+    pub sensor: (u64, u64),
+    /// External interrupt line the sensor's edges reach.
+    pub sensor_line: u64,
+    /// Position at reset.
+    pub start: i64,
+    /// The sensor reads high at and beyond this position.
+    pub sensor_from: i64,
+    /// Ticks per microstep.
+    pub step_ticks: u64,
+    /// Ticks the done interrupt stays raised after a move.
+    pub pulse_ticks: u64,
+}
+
 /// Keys whose GPIO inputs also reach external interrupt lines.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -1457,6 +1493,9 @@ pub struct HardwareReset {
     /// Declared timer PWM outputs wired to external interrupt lines.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pwm_lines: Option<PwmLinesInput>,
+    /// Declared focus motor driver on a serial chip select.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus_motor: Option<FocusMotorInput>,
     /// Declared frame period of the imaging pipeline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub imaging_frames: Option<ImagingFramesInput>,

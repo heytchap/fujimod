@@ -312,6 +312,30 @@
           3
         ]
       ]
+    },
+    "focus_motor": {
+      "basis": "Static (X100F 2.12) plus a run-local emulator experiment; the timing and the sensor position are declared, not measured. The focus task (mbx 0x42, state 0x1072dc0) drives a stepping-motor driver on serial port 0xfff2a000 (shared with the sub-CPU) with chip select GPIO bank 10 pin 8 low (0xfff0c280 = 0x1000000 / 0x1000100 around each word). Word layout from field table 0xf42b04 and prefix table 0xf42a7c: register 9 = prefix 0x2000, bit 10 direction (field 0xc), bits 9..0 microsteps (field 0xd); 0xd253a0(0, n) writes 2n (0x280e = 7 steps, 0x2c08 = 4 steps back). Each finished move is one edge on external line 7 (source 17, handler 0xd211b0 -> 0x16ae payload 0; 0xd21c90 counts queued moves against the target +0xfa); the firmware sets the line-7 polarity bit (0xfff0a008 |= 0x80) before arming it, so the done output is active low. The home sensor is GPIO id 0x30 = bank 0 pin 11 (0xf42de0, read by 0xd218c4), its edges on external line 11 (sources 15/16, handler 0xd216dc -> 0x16ae payload 1). Start-up op 1 (0xd22f50) moves toward the sensor, op 5 (0xd23d7c) searches up to 450 steps for its edge, later ops back over it; then lensdc gets event 0x55 (0xd18614) and reports result 0 (0x16ed). Start 0 and threshold 60 microsteps (30 steps) put the edge inside the search; 4800 ticks (0.1 ms) per microstep is a model choice. The step count the driver also feeds into timer channel 9 (counter id 8, mode 0xd) is not modeled.",
+      "port": 4294090752,
+      "select": [
+        10,
+        8
+      ],
+      "command": [
+        61440,
+        8192
+      ],
+      "steps": 1023,
+      "reverse": 1024,
+      "done_line": 7,
+      "sensor": [
+        0,
+        11
+      ],
+      "sensor_line": 11,
+      "start": 0,
+      "sensor_from": 60,
+      "step_ticks": 4800,
+      "pulse_ticks": 480
     }
   }
 }

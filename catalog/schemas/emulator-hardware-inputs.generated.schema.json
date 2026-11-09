@@ -109,6 +109,17 @@
           ],
           "description": "Declared calibration records in the body's flash."
         },
+        "focus_motor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ResetFocusMotor"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Declared focus motor driver on a serial chip select."
+        },
         "gpio_input": {
           "anyOf": [
             {
@@ -1137,6 +1148,138 @@
         "basis",
         "flash",
         "data"
+      ],
+      "type": "object"
+    },
+    "ResetFocusMotor": {
+      "additionalProperties": false,
+      "description": "A focus stepping-motor driver on a chip select of a serial port (which\nmay also carry another declared peer), its move-done line and the focus\nhome sensor. Positions are in microsteps.",
+      "properties": {
+        "basis": {
+          "description": "Declared basis.",
+          "type": "string"
+        },
+        "command": {
+          "description": "A send word is a move when `word & mask == value`: mask and value.",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          ],
+          "type": "array"
+        },
+        "done_line": {
+          "description": "External interrupt line of the move-done output.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "port": {
+          "description": "Serial port base address.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "pulse_ticks": {
+          "description": "Ticks the done interrupt stays raised after a move.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reverse": {
+          "description": "Bit of a move word selecting the reverse direction.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "select": {
+          "description": "GPIO bank and pin of the chip select (active low output).",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          ],
+          "type": "array"
+        },
+        "sensor": {
+          "description": "Home sensor GPIO input as bank and pin.",
+          "maxItems": 2,
+          "minItems": 2,
+          "prefixItems": [
+            {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          ],
+          "type": "array"
+        },
+        "sensor_from": {
+          "description": "The sensor reads high at and beyond this position.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "sensor_line": {
+          "description": "External interrupt line the sensor's edges reach.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "start": {
+          "description": "Position at reset.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "step_ticks": {
+          "description": "Ticks per microstep.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "steps": {
+          "description": "Bits of a move word holding the microstep count.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "basis",
+        "port",
+        "select",
+        "command",
+        "steps",
+        "reverse",
+        "done_line",
+        "sensor",
+        "sensor_line",
+        "start",
+        "sensor_from",
+        "step_ticks",
+        "pulse_ticks"
       ],
       "type": "object"
     },
