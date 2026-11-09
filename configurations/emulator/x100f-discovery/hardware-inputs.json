@@ -270,18 +270,18 @@
         114,
         138
       ],
-      "basis": "Borrowed from the X-T20 2.11 hardware inputs (same X-Processor Pro SoC and, per the X100F catalog notes, the same X-Trans III sensor); not measured on an X100F. Live-view output unit 1 (0xfff56000; X100F pointer word 0x19c0830, X-T20 0x1a29878) is the same SoC block. The X100F per-frame color-unit function 0x152fd70 (X-T20 0x156adbc) has the same shape. The X100F buffer addresses were not located (the X-T20's 0xa7d6000 + 0x180000*k has no literal counterpart) and the X100F LCD scan size was not verified. Y 73, Cb 114, Cr 138 are the X-T20 measurements. Measured, uniform scene: X-T20 2.11 REC live view of the evenly lit wall (s2, 2026-10-29), the same capture as zone_statistics. Live-view output unit 1 (0xfff56000) holds the buffer address at +0xc0 and the line width at +0xc4 (0x2d0 = 720 pixels); on the XP4 board the firmware moves +0xc0 through 0xa7d6000 + 0x180000*k (k < 4) between frames and the display output scans out the buffer finished last. The camera's four buffers hold 720x480 packed 4:2:2 (Y0 Y1 Cb Cr, stride 1440): mean Y 73 (sd 26: texture and vignetting), Cb 114, Cr 138 in every buffer; with the lens cap on (s1) Y is 0 and Cb/Cr 128, so the range is full. Declared uniform: every pixel holds the means. The image the camera keeps below line 480 is not written.",
+      "basis": "X100F 2.12, re-derived in the emulator (2026-11-09) once the rear LCD is the active display (see the eye-sensor part): in REC the firmware runs live-view output unit 1 (0xfff56000) as on the X-T20: +0xc4 = 0x2d0 (720 pixels per line), +0xc8 = 0x10000002, and +0xc0 moves through 0xa6ac000 + 0x180000*k (k < 4: 0xa6ac000, 0xa82c000, 0xa9ac000, 0xab2c000) between frames; the rear-LCD display output scans out 720x480. So the unit, the line width and the 480 written lines are the X100F's own; only the buffer base differs from the X-T20 (0xa7d6000), and the model follows the programmed +0xc0. Before the eye-sensor part the firmware ran the optical finder, never started this unit, and the image area was black. The uniform Y 73, Cb 114, Cr 138 below are the X-T20 2.11 measurement (REC live view of the evenly lit wall, s2, 2026-10-29: 720x480 packed 4:2:2, Y0 Y1 Cb Cr, stride 1440, mean Y 73 sd 26, Cb 114, Cr 138; lens cap Y 0, Cb/Cr 128) and are not measured on an X100F; with the film declared below they are not used.",
       "film": {
-        "basis": "Borrowed from the X-T20 2.11 hardware inputs (same X-Processor Pro SoC and, per the X100F catalog notes, the same X-Trans III sensor); not measured on an X100F. Declared, inverted from the measurement above. X-T20 2.11's MAIN pipeline reprograms the color unit 0xfff47000 from its parameter structure (0x1a52198) before every live-view frame (caller 0x156ade0, every 880000 ticks; the copies at 0xfffac000 and 0xfffa9000 receive no writes in REC), so the live-view image is developed with the words the unit holds. The scene is the 14-bit linear light (R, G, B) that the PROVIA film words the firmware programs by default turn into the measured Y 73, Cb 114, Cr 138 at the live AUTO white balance the firmware converges to for the declared zone statistics (gains 1138, 604, 1096). Another film simulation or white balance changes the image from there; the camera's film, white balance and live gains at the measurement were not recorded, so this inversion is declared, not measured.",
+        "basis": "Scene borrowed from the X-T20 2.11 hardware inputs; white-balance reference re-derived for the X100F. Declared, inverted from the X-T20 measurement: the scene is the 14-bit linear light (R, G, B) that the PROVIA film words turn into the measured Y 73, Cb 114, Cr 138 at the reference gains, the live AUTO white balance the firmware converges to for the declared zone statistics. On the X-T20 that is 1138, 604, 1096 (reprogrammed before every frame by 0x156ade0). X100F 2.12 programs the color unit 0xfff47000 only when the gains change: in the settings boot it writes +0x100/+0x104 = 0x25c0472/0x44c (1138, 604, 1100) at tick 189.5M and then walks the AUTO white balance to 0x25c02e0/0x8d8 = 736, 604, 2264 by tick 228.3M, where it stays (emulator run, 2026-11-09). With the X-T20 reference the live view rendered strongly blue (Y 111, Cb 155, Cr 120); the X100F's own converged gains are now the reference, so the declared scene renders as the X-T20 measurement at the X100F's AUTO white balance. That the X100F live AUTO white balance lands near the still reference (734, 604, 2284) rather than the X-T20 live value is an emulator observation; the camera's live gains were not read.",
         "linear_rgb": [
           1015,
           764,
           577
         ],
         "white_balance_reference": [
-          1138,
+          736,
           604,
-          1096
+          2264
         ],
         "camera_raw_radiance": {
           "basis": "Declared approximation, not measured: the per-site light in camera space of the wall measured for the scene statistics above (2026-10-29), from its zone means 144736/383321/33695 divided by the X-Trans site counts 1:2.5:1 (0.944:1:0.220), scaled to the wall's green 764. Assumes the zone sums are plain sums of raw sites. That the wall was lit by a warm lamp is an inference: neutral targets shot on the camera under a warm LED (2026-11-05) gave per-site ratios 0.81:1:0.245 and under daylight 0.405:1:0.73, and the wall's ratios lie near the lamp. The camera's own per-site light on the wall was not read. A camera-raw picture is relative to this light; its white balance is computed by the firmware's own AUTO white balance, not injected.",
@@ -300,6 +300,24 @@
         "bus": 0,
         "little_endian": true,
         "registers": [],
+        "select_mask": 255,
+        "width": 1
+      },
+      {
+        "address": 68,
+        "basis": "Eye-sensor proximity part at 0x44 on bus 1 (device 3 of the X100F I2C descriptor table 0xeafc78: address 0x44, flag 0, bus 1). Store byte 0x11a0 is nonzero on the X100F, so start-up 0xc72b9c creates the eye-sensor task with entry 0xc7222c instead of the X-T20-style 0x39 driver 0xc728a0 (never run). 0xc71cc4 writes register/value pairs from table 0xeb2ba0 (12-byte rows: register, store key 0x11a2.., default; registers 1..6). On each poll 0xc720fc writes the threshold rows and then 0xc71f40 reads two bytes without a register write: after the last write (register 6) these are registers 7 and 8, and bit 0 of the second byte is the proximity state (1 = eye at the finder, posted as key code 0x2b; 0 = no eye, code 0x82b; state byte 0xfb49bc). Without the part every read was NACKed, the stale buffer read as an eye, and the firmware ran the optical finder (eLcdEvfMode byte 0x112f5f6 = 2, MODE_LCDEVF_OVF): 1024x768 finder overlay, no live view, and no screen after OK, Q or PLAY. Declared 0 in registers 7 and 8 = no eye: eLcdEvfMode 0 (LCD), 720x480 rear-LCD frames with live view, and the menus draw (2026-11-09 emulator runs). Not measured on an X100F; the identity of the part is not established and no other register is declared.",
+        "bus": 1,
+        "little_endian": true,
+        "registers": [
+          [
+            7,
+            0
+          ],
+          [
+            8,
+            0
+          ]
+        ],
         "select_mask": 255,
         "width": 1
       }
