@@ -469,6 +469,19 @@ pub struct ShutterInput {
     pub step_ticks: u64,
 }
 
+/// Timer PWM outputs that also reach external interrupt lines: every period
+/// of a running channel is one edge on its line.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", schemars(rename = "ResetPwmLines"))]
+pub struct PwmLinesInput {
+    /// Declared basis.
+    pub basis: String,
+    /// Timer channel and external interrupt line of each wired output.
+    pub outputs: Vec<(u64, u64)>,
+}
+
 /// Keys whose GPIO inputs also reach external interrupt lines.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -1441,6 +1454,9 @@ pub struct HardwareReset {
     /// Declared command dials on countdown timer channels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub countdown_dials: Option<CountdownDialsInput>,
+    /// Declared timer PWM outputs wired to external interrupt lines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pwm_lines: Option<PwmLinesInput>,
     /// Declared frame period of the imaging pipeline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub imaging_frames: Option<ImagingFramesInput>,

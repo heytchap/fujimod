@@ -303,6 +303,15 @@
         "select_mask": 255,
         "width": 1
       }
-    ]
+    ],
+    "pwm_lines": {
+      "basis": "X100F 2.12, static and on the graph board (2026-11-09): the iris counts its steps on an external interrupt line fed by its own step clock. The iris drive 0xd2d6a8 registers handler 0xd2d80c on interrupt source 22 (source table 0xf42d48: row 0x65; row table 0xeb0268: GIC 154 = external line 3, resource type 3, edge triggered), clears its step count +0x1d4 of 0x112ffa8 and starts PWM id 0xe (0xcf2ad8), which writes timer channel 13: configuration 0x15000, count 0x384, reload 0x383, duty words 0x1c2, control 0xdfff2000. The handler posts 0x16c3 to the iris mailbox 0x43; 0xd2e23c adds one step per message and changes the PWM period at the thresholds +0x1be/+0x1c0. With no edge the quick-start lens extension (0xd283e8, op 0xf to lensdc) never completes, the power sequence never gets 0x16ed and REC start-up stalls. Declared: one edge per PWM period of channel 13 on line 3; the pin wiring itself is inferred from what the firmware counts, not traced on a board.",
+      "outputs": [
+        [
+          13,
+          3
+        ]
+      ]
+    }
   }
 }
