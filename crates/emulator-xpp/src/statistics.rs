@@ -9,7 +9,14 @@
 //!
 //! While started, the engine finishes a frame at every frame tick, counted
 //! from tick zero with the frame sync's declared period, and sets every
-//! enabled status bit; the interrupt line is high while an enabled status bit
+//! enabled status bit. A frame already under way when the engine starts is
+//! not finished: the first completion is the first frame tick at least one
+//! full period after the start. X100F 2.12 depends on this for a still: its
+//! row-15 frame handler 0x1797020 counts frames since the still statistics
+//! start (0x1796f58) in +0x175 and, on the first one, waits 12.5 ms and asks
+//! for the stop (0x1655040), expecting the single completion of the frame
+//! that follows (the stop path of 0x1655ff8); a completion on the very next
+//! tick adds a second job event 0x74 that ends the shot early; the interrupt line is high while an enabled status bit
 //! is set. No frame is ever in flight, so +0x1ec reads only the idle bit and
 //! +0x00 bit 0 reads set. Other words read back their last write.
 //!
@@ -565,8 +572,9 @@ impl Device for Engine {
                     (false, _) => None,
                     (true, Some(at)) => Some(at),
                     (true, None) => {
+                        // The first frame tick that leaves a whole frame.
                         let now = cx.now();
-                        (now / self.period)
+                        now.div_ceil(self.period)
                             .checked_add(1)
                             .and_then(|n| n.checked_mul(self.period))
                     }
@@ -1078,6 +1086,15 @@ mod tests {
     }
 
     #[test]
+    fn a_start_on_a_frame_tick_completes_one_period_later() {
+        let mut stats = Engine::new(BASE, 106, 1000).unwrap();
+        let mut h = TestHost::new();
+        h.now = 2000;
+        write(&mut stats, &mut h, BASE + CONTROL, START);
+        assert_eq!(stats.next_deadline(0), Some(3000));
+    }
+
+    #[test]
     fn started_engine_completes_at_frame_ticks_and_stops_at_once() {
         let mut stats = Engine::new(BASE, 106, 1000).unwrap();
         let mut h = TestHost::new();
@@ -1085,10 +1102,12 @@ mod tests {
         write(&mut stats, &mut h, BASE + ENABLE, 0x3ff_03ff);
         h.now = 1500;
         write(&mut stats, &mut h, BASE + CONTROL, START);
-        assert_eq!(stats.next_deadline(0), Some(2000));
-        advance(&mut stats, &mut h, 1999);
+        // The frame under way at 1500 is not finished: the first completion
+        // is the tick that leaves a whole frame.
+        assert_eq!(stats.next_deadline(0), Some(3000));
+        advance(&mut stats, &mut h, 2999);
         assert_eq!(read(&mut stats, &mut h, BASE + STATUS), 0);
-        advance(&mut stats, &mut h, 2000);
+        advance(&mut stats, &mut h, 3000);
         assert_eq!(read(&mut stats, &mut h, BASE + STATUS), 0x3ff);
         assert!(stats.state.line);
         // 0xc36280: write the status back to clear it.
@@ -1099,7 +1118,7 @@ mod tests {
         advance(&mut stats, &mut h, 4500);
         assert_eq!(stats.state.frames, 2);
         stats.restore(&saved).unwrap();
-        assert_eq!(stats.next_deadline(0), Some(3000));
+        assert_eq!(stats.next_deadline(0), Some(4000));
         // 0xc365a8: stop, then the handshakes.
         write(&mut stats, &mut h, BASE, 0);
         assert_eq!(read(&mut stats, &mut h, BASE), 1);
