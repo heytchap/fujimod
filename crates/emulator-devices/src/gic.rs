@@ -39,6 +39,12 @@ pub trait InterruptController: Send {
         size: u8,
         value: Option<u64>,
     ) -> Result<u64, String>;
+    /// Whether shared peripheral input `id` is enabled at the distributor
+    /// for any core. `None` when the controller does not answer; callers then
+    /// treat the line as deliverable. Inspection only.
+    fn spi_enabled(&self, _id: usize) -> Option<bool> {
+        None
+    }
     /// The controller's architectural state, as checkpoints record it.
     fn save(&self) -> Value;
     fn restore(&mut self, state: &Value) -> Result<(), String>;

@@ -507,14 +507,32 @@ struct Timers {
     // Earliest pending event; later expiries wait for it to re-arm, so
     // register traffic does not queue one event per access.
     scheduled: Option<u64>,
+    // Channels whose line was disabled at the last advance, and that tick.
+    // Derived, not saved: a restored device starts with none quiet.
+    quiet: u16,
+    checked: u64,
 }
+/// How long a quiet channel may go unadvanced: 1 ms of the 48 MHz tick.
+/// X100F 2.12 runs PWM channel 6 with a 12-tick period and channel 13 with
+/// 900 ticks, neither line enabled; an event per period kept the cores at
+/// four instructions per event. A line the guest enables is seen at the next
+/// re-check or timer access, and its pending latch is the same either way.
+const QUIET_RECHECK_TICKS: u64 = 48_000;
 impl Timers {
+    fn next_tick(&self) -> Option<u64> {
+        self.model
+            .next_event_tick_quiet(self.quiet, self.checked.saturating_add(QUIET_RECHECK_TICKS))
+    }
     fn schedule(&mut self, cx: &mut Cx<'_>) {
         let now = cx.now();
         if self.scheduled.is_some_and(|at| at <= now) {
             self.scheduled = None;
         }
-        if let Some(t) = self.model.next_event_tick(now)
+        self.quiet = self
+            .model
+            .quiet_channels(|irq| cx.irq_enabled(irq as u32));
+        self.checked = now;
+        if let Some(t) = self.next_tick()
             && self.scheduled.is_none_or(|at| t < at)
         {
             cx.schedule(t, 0);
@@ -581,8 +599,8 @@ impl Device for Timers {
     fn event(&mut self, cx: &mut Cx<'_>, _: u64) {
         self.advance(cx);
     }
-    fn next_deadline(&self, now: u64) -> Option<u64> {
-        self.model.next_event_tick(now)
+    fn next_deadline(&self, _now: u64) -> Option<u64> {
+        self.next_tick()
     }
     fn save(&self) -> Value {
         self.model.save()
@@ -590,6 +608,7 @@ impl Device for Timers {
     fn restore(&mut self, v: &Value) -> Result<(), String> {
         // The restored timeline holds its own events; re-arm on next use.
         self.scheduled = None;
+        self.quiet = 0;
         self.model.restore(v)
     }
     /// The channels and the earliest queued event. The event itself is in the
@@ -611,9 +630,10 @@ impl Device for Timers {
         }
         let (model, scheduled): (timer::TickTimers, Option<u64>) = saved.decode(self.name())?;
         self.model.check(&model)?;
-        // A queued event is never later than the next channel expiry.
+        // A queued event is never later than the next channel expiry, or
+        // than one quiet re-check after it.
         if let (Some(at), Some(next)) = (scheduled, model.next_event_tick(0))
-            && at > next
+            && at > next.saturating_add(QUIET_RECHECK_TICKS)
         {
             return Err("Timer checkpoint event cache is later than its next expiry".into());
         }
@@ -625,6 +645,7 @@ impl Device for Timers {
     ) -> Result<(), String> {
         self.validate_checkpoint(saved)?;
         (self.model, self.scheduled) = saved.decode(self.name())?;
+        self.quiet = 0;
         Ok(())
     }
     fn fingerprint(&self) -> Result<Value, String> {
@@ -911,6 +932,8 @@ pub fn build(
                     base,
                     model: timer::TickTimers::new(&routes)?,
                     scheduled: None,
+                    quiet: 0,
+                    checked: 0,
                 }),
             )?,
             Model::SerialConfiguration { base } => devices.register(
@@ -1952,7 +1975,10 @@ mod tests {
         let mut timers = Timers {
             base,
             model: timer::TickTimers::new(&[(0, 48)]).unwrap(),
+            input: None,
             scheduled: None,
+            quiet: 0,
+            checked: 0,
         };
         let mut host = TestHost::new();
         let count = base + 0x100;
@@ -1982,6 +2008,8 @@ mod tests {
             base,
             model: timer::TickTimers::new(&[(0, 48), (1, 49)]).unwrap(),
             scheduled: None,
+            quiet: 0,
+            checked: 0,
         };
         let mut host = TestHost::new();
         write(&mut timers, &mut host, base + 0x100, 40);
@@ -2002,6 +2030,8 @@ mod tests {
             base,
             model: timer::TickTimers::new(&[(0, 48), (1, 49)]).unwrap(),
             scheduled: None,
+            quiet: 0,
+            checked: 0,
         };
         fresh.restore_checkpoint(&saved).unwrap();
         assert_eq!(fresh.scheduled, Some(expiry));
@@ -2009,6 +2039,8 @@ mod tests {
             base,
             model: timer::TickTimers::new(&[(0, 50)]).unwrap(),
             scheduled: None,
+            quiet: 0,
+            checked: 0,
         };
         assert!(miswired.restore_checkpoint(&saved).is_err());
     }
