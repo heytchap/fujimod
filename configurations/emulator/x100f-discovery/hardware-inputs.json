@@ -101,7 +101,7 @@
       "vbus_bank": 1,
       "vbus_pin": 14,
       "speed": "high",
-      "basis": "Borrowed from the X-T20 2.11 hardware inputs (same X-Processor Pro SoC); not measured on an X100F. X-T20 basis: Declared input. VBUS of the USB port is GPIO bank 1 pin 14 (0xc4e138(0x1000e), 0x1527d94), 1 = cable: the USB driver task polls it every 25 ms (message 0x1433, 0x152e334) and after 16 equal polls posts 0x142f (connected) or 0x1430 (removed) through 0x152d82c. The X-T20's Micro-B port is USB 2.0, so a host negotiates high speed; the driver also programs DCFG for high speed (0x20000)."
+      "basis": "Declared input, re-derived for the X100F 2.12: VBUS of the USB port is GPIO bank 1 pin 14, read by 0x14ee758 through 0xc4a424(0x1000e) (X-T20 0xc4e138(0x1000e), 0x1527d94), 1 = cable; the USB driver polls it from 0x14f4de8 every 25 ms and after 16 equal polls posts connected or removed, as on the X-T20 (messages 0x142f/0x1430 there). High speed is borrowed from the X-T20 (USB 2.0 Micro-B; the driver programs DCFG for high speed); the X100F port is also USB 2.0 Micro-B. Not measured on an X100F."
     },
     "sub_cpu": {
       "port": 4294090752,
@@ -319,6 +319,94 @@
             0
           ]
         ],
+        "select_mask": 255,
+        "width": 1
+      },
+      {
+        "address": 57,
+        "basis": "Eye-sensor proximity part at 0x39 on bus 1 (device 4 of the X100F I2C descriptor table 0xeafc78: address 0x39, flag 1, bus 1), the X-T20-style eye sensor. The X100F driver is the X-T20's: 0xc725e4 writes a command byte, 0xc72614 sends the command byte ~(~reg & 0x5f) = 0xa0 | register followed by data (X-T20 0xc76484), and 0xc7267c reads (X-T20 0xc76500: STATUS 0x13, count 0x18/0x19 low byte first). Store byte 0x11a0 is nonzero on the X100F, so start-up 0xc72b9c runs the 0x44 eye task (0xc7222c) and this driver is not reached in the runs seen. Declared as the X-T20 no-eye state (STATUS 0, count 0, below its far-to-near threshold) so that a configuration that selects it still reads no eye; not measured on an X100F.",
+        "bus": 1,
+        "little_endian": true,
+        "registers": [
+          [
+            19,
+            0
+          ],
+          [
+            24,
+            0
+          ],
+          [
+            25,
+            0
+          ]
+        ],
+        "select_mask": 31,
+        "width": 1
+      },
+      {
+        "address": 28,
+        "basis": "Three-axis accelerometer at 0x1c on bus 1 (device 8 of 0xeafc78). The X100F driver is the X-T20's: 0xc7693c writes the configuration rows of table 0xeba3c0 (12-byte rows: register, store key or 0, default), 0xc769b4 writes register 0x2a from store key 0x8b16 & 0x1f, and 0xc769f4 reads six bytes from register 1 (0xc4f7a4) as 12-bit left-justified big-endian X, Y and Z (sbfx #4, #12); the caller 0xc7553c keeps them in the rings at 0xfb4a08 + 0x46/0x5a/0x6e (X-T20 0xfdad50, same offsets). Values borrowed from the X-T20 2.11 measurement (median of the s1 REC capture, 2026-10-29): X -1024, Y 26, Z -92 counts, a body held level in landscape. The X100F mounting orientation of the part is not established, so the axis assignment is an assumption; not measured on an X100F.",
+        "bus": 1,
+        "little_endian": false,
+        "registers": [
+          [
+            1,
+            192
+          ],
+          [
+            2,
+            0
+          ],
+          [
+            3,
+            1
+          ],
+          [
+            4,
+            160
+          ],
+          [
+            5,
+            250
+          ],
+          [
+            6,
+            64
+          ]
+        ],
+        "select_mask": 255,
+        "width": 1
+      },
+      {
+        "address": 54,
+        "basis": "Fuel-gauge part at 0x36 on bus 1 (listed in the X100F I2C descriptor table 0xeafc78), a MAX1704x-type gauge. X100F driver: init 0xc747cc, model load 0xc748a4, state-of-charge poll 0xc749b4, which reads register 4 big-endian into 0xfb42a8+0xc; the same code as the X-T20 driver 0xc7873c. Register 4 = 0x5440 is the X-T20 2.11 measurement and gives battery level 89 (full white icon) on the X100F. Not measured on an X100F.",
+        "bus": 1,
+        "little_endian": false,
+        "registers": [
+          [
+            4,
+            21568
+          ]
+        ],
+        "select_mask": 255,
+        "width": 2
+      },
+      {
+        "address": 76,
+        "basis": "Write-only part at 0x4c on bus 1 (device 11 of 0xeafc78: address 0x4c, flag 1, bus 1). Its two drivers 0xcb8200 and 0xcb8af0 (function-pointer users in tables 0xf58b84.. and 0xf58e18..; 0xcb8af0 also from 0xcba224) each write a single byte 0xc0 | (store byte & 0x3f) with no register byte (store key from table 0xec6fc0 indexed by the display state 0xfcf484+0xf52, or key 0x118b9), next to the display-state flags at 0xf58bec. Nothing reads it, so an ACK-only part suffices; it is probably a display backlight or panel-drive level (not established). The X-T20 table lists the same address as device 11. No registers are declared.",
+        "bus": 1,
+        "little_endian": true,
+        "registers": [],
+        "select_mask": 255,
+        "width": 1
+      },
+      {
+        "address": 27,
+        "basis": "Write-only part at 0x1b on bus 1 (device 12 of 0xeafc78: address 0x1b, flag 0, bus 1). Start-up 0xcd3a60 (the X-T20 0xceb640 sequence, instruction for instruction) writes register 0 with store byte 0x3d7 when that byte is nonzero; nothing reads it. Its identity (probably a regulator trim) is not established; presence is declared, as on the X-T20, and no registers are declared.",
+        "bus": 1,
+        "little_endian": true,
+        "registers": [],
         "select_mask": 255,
         "width": 1
       }
