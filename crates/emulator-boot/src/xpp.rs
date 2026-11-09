@@ -469,8 +469,20 @@ fn nodes(
             }),
         );
     }
+    // The focus driver shares its serial port with that port's peer, so the
+    // port is built with the driver once the GPIO and reset gates exist.
+    let mut focus_peer = None;
     for serial in serial_nodes(maps, reset, inputs.sub_cpu_registers)? {
+        if let Some(focus) = &reset.focus_motor
+            && serial["model"]["base"].as_u64() == Some(focus.port)
+        {
+            focus_peer = Some(serial["model"]["peer"].clone());
+            continue;
+        }
         out.push(serial);
+    }
+    if reset.focus_motor.is_some() && focus_peer.is_none() {
+        return Err("focus motor port is not a serial port".into());
     }
     let mut node = |name: String, model: Value| out.push(json!({ "name": name, "model": model }));
     if let (Some(adc), Some(samples)) = (&maps.adc, &reset.adc_input) {
@@ -879,6 +891,19 @@ fn nodes(
                 "kind": "shutter", "mode": shutter.mode, "motor": shutter.motor,
                 "sensors": shutter.sensors, "line": shutter.line, "positions": shutter.positions,
                 "step_ticks": shutter.step_ticks, "poll_ticks": shutter.poll_ticks,
+            }),
+        );
+    }
+    if let (Some(focus), Some(peer)) = (&reset.focus_motor, focus_peer) {
+        node(
+            "focus".into(),
+            json!({
+                "kind": "focus-port", "base": focus.port, "peer": peer,
+                "select": focus.select, "command": focus.command, "steps": focus.steps,
+                "reverse": focus.reverse, "done_line": focus.done_line,
+                "sensor": focus.sensor, "sensor_line": focus.sensor_line,
+                "start": focus.start, "sensor_from": focus.sensor_from,
+                "step_ticks": focus.step_ticks, "pulse_ticks": focus.pulse_ticks,
             }),
         );
     }

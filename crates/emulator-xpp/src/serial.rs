@@ -297,6 +297,12 @@ impl DiscoveryPort {
         self.replies = replies;
         Ok(self)
     }
+    /// Complete a send word that a part on another chip select took: the
+    /// done flag rises and the receive word reads zero; the peer sees nothing.
+    pub fn complete_elsewhere(&mut self) {
+        self.registers[(SEND / 4) as usize] = 0;
+        self.registers[STATUS] |= DONE;
+    }
     /// A port whose peer is a register file with these values after reset.
     pub fn with_peer(base: u64, registers: Vec<u8>) -> Result<Self, String> {
         if registers.len() != PEER_REGISTERS {
