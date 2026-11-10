@@ -55,12 +55,12 @@ impl Card {
                 (lba, crate::state::bytes(bytes))).collect::<Vec<_>>()})
     }
     pub fn new(options: Options) -> Result<Self, String> {
-        if !(0x400000..=0x4000000).contains(&options.sectors)
+        if !(0x400000..=0x10000000).contains(&options.sectors)
             || !options.sectors.is_multiple_of(1024)
             || !(1..=1 << 21).contains(&options.max_dirty_sectors)
         {
             return Err(
-                "SDHC requires 2..32 GiB in 1024-sector units and a bounded sparse allocation"
+                "SDHC/SDXC (CSD v2) requires 2..128 GiB in 1024-sector units and a bounded sparse allocation"
                     .into(),
             );
         }
