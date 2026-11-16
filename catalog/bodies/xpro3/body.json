@@ -12,7 +12,105 @@
   "power_control": null,
   "card_slot": null,
   "control_bus_chips": [],
-  "connections": [],
-  "parts": [],
-  "wiring": []
+  "connections": [
+    {
+      "id": "flash-storage",
+      "kind": "control",
+      "signals": []
+    },
+    {
+      "id": "xt3-power-registers-bus",
+      "kind": "power-control",
+      "signals": []
+    },
+    {
+      "id": "xt3-power-registers-select",
+      "kind": "power-control",
+      "signals": [
+        {
+          "kind": "gpio",
+          "port": 12,
+          "pin": 5,
+          "active_level": true
+        }
+      ]
+    },
+    {
+      "id": "thermal-0",
+      "kind": "control",
+      "signals": [
+        {
+          "kind": "adc",
+          "channel": 0,
+          "threshold": null
+        }
+      ]
+    },
+    {
+      "id": "thermal-8",
+      "kind": "control",
+      "signals": [
+        {
+          "kind": "adc",
+          "channel": 8,
+          "threshold": null
+        }
+      ]
+    },
+    {
+      "id": "thermal-10",
+      "kind": "control",
+      "signals": [
+        {
+          "kind": "adc",
+          "channel": 10,
+          "threshold": null
+        }
+      ]
+    }
+  ],
+  "parts": [
+    "xt3-serial-nor",
+    "xt3-power-registers",
+    "xt3-image-sensor"
+  ],
+  "wiring": [
+    {
+      "source_id": "serial-flash",
+      "target_id": "xt3-serial-nor",
+      "signal": "storage"
+    },
+    {
+      "source_id": "spi1",
+      "target_id": "xt3-power-registers",
+      "signal": "serial_data"
+    },
+    {
+      "source_id": "xt3-image-sensor",
+      "target_id": "imaging-receiver",
+      "signal": "image_data"
+    }
+  ],
+  "hardware": {
+    "serial_attachments": [
+      {
+        "part_id": "xt3-power-registers",
+        "controller_id": "spi1",
+        "connection_id": "xt3-power-registers-bus",
+        "select_connection_id": "xt3-power-registers-select"
+      }
+    ],
+    "gpio_feedback": [],
+    "keypad_samples": {},
+    "thermal_connection_ids": [
+      "thermal-0",
+      "thermal-8",
+      "thermal-10"
+    ],
+    "profiles": {
+      "xpro3-discovery": {
+        "dram_basis": "Sibling assumption: X-T3 5.11 Discovery wiring, inputs and address space reused for an X-Pro3 2.00 emulator attempt. No X-Pro3 measurement; installed capacity unknown."
+      }
+    }
+  }
 }
