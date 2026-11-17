@@ -105,6 +105,19 @@ impl Gic {
         }
         self.refresh();
     }
+    /// Whether `set_line(line, true)` followed at once by
+    /// `set_line(line, false)` changes any state: an edge line already
+    /// pending, or a level line not pending, ends exactly as it started.
+    pub fn pulse_pair_changes(&self, line: usize) -> bool {
+        if !(32..self.lines).contains(&line) {
+            return false;
+        }
+        if self.levels[line] {
+            return true;
+        }
+        let edge = self.config[line / 16] & (2 << (line % 16 * 2)) != 0;
+        if edge { !self.pending[0][line] } else { self.pending[0][line] }
+    }
     pub fn pulse(&mut self, line: usize) {
         if line < self.lines && line >= 32 {
             self.pending[0][line] = true;

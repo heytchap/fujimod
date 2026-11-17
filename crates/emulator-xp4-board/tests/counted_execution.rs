@@ -205,11 +205,35 @@ fn counted_sessions_refuse_observers_that_need_every_instruction() {
             .memory_watch_begin(vec![(0, 0x1000)], 16, false)
             .is_err()
     );
-    assert!(
-        session
-            .instruction_points(0, vec![u64::from(CORE0)])
-            .is_err()
-    );
     assert!(session.run_to(0, 16, u64::from(CORE0) + 8).is_err());
     assert!(session.instruction_points(0, vec![]).is_ok());
+}
+
+/// PC observers are single-address observers in counted runs: the callback
+/// sees the same (core, pc, instruction count) sequence as with the hook.
+#[test]
+fn counted_pc_observers_match_the_per_instruction_hook() {
+    let mut seen = Vec::new();
+    for counted in [false, true] {
+        let session = std::rc::Rc::new(session(counted));
+        let hits = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let (log, owner) = (hits.clone(), std::rc::Rc::downgrade(&session));
+        session
+            .set_instruction_observer(Some(std::rc::Rc::new(move |core, pc| {
+                let count = owner.upgrade().map_or(0, |s| s.instructions().iter().sum::<u64>());
+                log.borrow_mut().push((core, pc, count));
+                Ok(())
+            })))
+            .unwrap();
+        // The labeled callee and an unlabeled instruction of each core.
+        session.instruction_points(0, vec![u64::from(BUMP), u64::from(CORE0) + 8]).unwrap();
+        session.instruction_points(1, vec![u64::from(CORE1) + 8]).unwrap();
+        for _ in 0..4 {
+            session.run_board(2500, 64).unwrap();
+        }
+        session.set_instruction_observer(None).unwrap();
+        seen.push(hits.borrow().clone());
+    }
+    assert!(seen[0].len() > 200, "{} observations", seen[0].len());
+    assert_eq!(seen[0], seen[1]);
 }

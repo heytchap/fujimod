@@ -180,6 +180,9 @@ impl Host for PhysicalHost<'_> {
                 .set_line(line as usize, level);
         }
     }
+    fn irq_pulse_matters(&self, line: u32) -> bool {
+        unsafe { (*self.cluster.state.get()).gic.pulse_pair_changes(line as usize) }
+    }
     fn raise_irq(&mut self, _cpu: usize, _line: u32) -> Result<(), String> {
         Err("Per-core interrupt input is not wired for ARMv7-A".into())
     }
@@ -219,6 +222,27 @@ impl Host for PhysicalHost<'_> {
                 }
             }
             state.cache_dirty = true;
+            // Remember the written physical range so the code flush can drop
+            // only translations of these bytes (see Cluster::flush_dma).
+            // Nearby writes (strided lines of one buffer) share a range; past
+            // the range limit everything collapses into one bounding range.
+            let end = address + bytes.len() as u64;
+            let ranges = &mut state.dirty_ranges;
+            let near = ranges.last().is_some_and(|last| {
+                last.0 <= end.saturating_add(DIRTY_GAP) && address <= last.1.saturating_add(DIRTY_GAP)
+            });
+            if near {
+                let last = ranges.last_mut().unwrap();
+                last.0 = last.0.min(address);
+                last.1 = last.1.max(end);
+            } else if ranges.len() >= DIRTY_RANGE_LIMIT {
+                let begin = ranges.iter().map(|r| r.0).min().unwrap_or(address).min(address);
+                let finish = ranges.iter().map(|r| r.1).max().unwrap_or(end).max(end);
+                ranges.clear();
+                ranges.push((begin, finish));
+            } else {
+                ranges.push((address, end));
+            }
         }
         Ok(())
     }
@@ -1865,6 +1889,9 @@ impl Devices {
             .find(|&&(lo, hi, _)| lo <= address && address + u64::from(size) <= hi)
             .map(|x| x.2)
     }
+    pub fn owner_name(&self, address: u64, size: u32) -> Option<&'static str> {
+        self.models[self.owner(address, size)?].as_ref().map(|m| m.name())
+    }
     pub fn owns(&self, address: u64, size: u32) -> bool {
         self.owner(address, size).is_some()
     }
@@ -1909,6 +1936,29 @@ impl Devices {
         }
         Ok(Some((reply, unmodeled)))
     }
+    /// The interrupt controller was accessed at tick `at`: models that parked
+    /// deadlines whose pulses could not change it re-check (the countdown
+    /// bank, whose lines are routed to it alone).
+    pub fn interrupt_notice(&mut self, at: u64) -> bool {
+        let Some(id) = self.models.iter().position(|m| {
+            m.as_ref()
+                .is_some_and(|m| m.name() == "xp4-countdown-timers")
+        }) else {
+            return false;
+        };
+        self.events
+            .insert((at, id, fujimod_emulator_xp4_io::countdown_timers::INTERRUPT_NOTICE | at));
+        true
+    }
+    /// After an access at `address`: the earliest of the owning model's
+    /// deadline and the first scheduled event, or None when there is no owner
+    /// (callers then rescan everything).
+    pub fn access_deadline(&self, address: u64, size: u32, now: u64) -> Option<u64> {
+        let id = self.owner(address, size)?;
+        let model = self.models[id].as_ref()?.next_deadline(now);
+        let event = self.events.iter().next().map(|e| e.0);
+        Some(model.into_iter().chain(event).min().unwrap_or(u64::MAX))
+    }
     pub fn next_deadline(&self, now: u64) -> Option<u64> {
         self.events
             .iter()
@@ -1949,6 +1999,7 @@ impl Devices {
                 outputs: &mut self.outputs,
             };
             let mut cx = Cx::new(&mut host, 0, 0, id);
+            crate::perfstat::fired(model.name());
             if let Some((_, _, token)) = event {
                 model.event(&mut cx, token);
             } else {
@@ -1994,6 +2045,14 @@ impl Devices {
     }
 }
 
+/// Device RAM writes kept as separate ranges before the code flush falls back
+/// to dropping every translation.
+const DIRTY_RANGE_LIMIT: usize = 256;
+/// Gap between device RAM writes still merged into one range.
+const DIRTY_GAP: u64 = 64 << 10;
+/// Bytes rewritten through the engines per flush before falling back.
+const DIRTY_BYTES_LIMIT: u64 = 64 << 20;
+
 impl Cluster {
     pub fn devices_due(&self) -> Result<(), String> {
         if unsafe { (*self.state.get()).ticks < (*self.state.get()).device_scan_at } {
@@ -2001,6 +2060,7 @@ impl Cluster {
         }
         let devices = unsafe { (*self.state.get()).devices.take() };
         if let Some(mut devices) = devices {
+            crate::perfstat::add(&crate::perfstat::DEVICE_SCANS, 1);
             let result = devices.due(self);
             let state = unsafe { &mut *self.state.get() };
             state.device_scan_at = devices.next_deadline(state.ticks).unwrap_or(u64::MAX);
@@ -2021,10 +2081,22 @@ impl Cluster {
         let Some(mut devices) = devices else {
             return Ok(None);
         };
+        crate::perfstat::add(&crate::perfstat::DEVICE_ACCESSES, 1);
         let result = devices.access(self, core, address, size, write, value);
+        // Only the accessed model (and the events it scheduled) can have moved
+        // a deadline earlier: models are taken one at a time, so an access
+        // cannot reach another model. Keep the cached scan tick unless this
+        // model or a new event is due sooner; a later deadline only makes the
+        // next scan find nothing to do.
+        let now = unsafe { (*self.state.get()).ticks };
+        let sooner = devices.access_deadline(address, size, now);
         unsafe {
             (*self.state.get()).devices = Some(devices);
-            (*self.state.get()).device_scan_at = 0;
+            let state = &mut *self.state.get();
+            state.device_scan_at = match sooner {
+                Some(at) => state.device_scan_at.min(at),
+                None => 0,
+            };
         }
         result
     }
@@ -2049,12 +2121,50 @@ impl Cluster {
             state.remap_ready = false;
         }
         if unsafe { (*self.state.get()).cache_dirty } {
-            for cpu in &self.cpus {
-                cpu.invalidate_code(None)?;
+            let state = unsafe { &mut *self.state.get() };
+            let ranges = std::mem::take(&mut state.dirty_ranges);
+            let bytes: u64 = ranges.iter().map(|(begin, end)| end - begin).sum();
+            // A physical write through each engine drops exactly the
+            // translations that cover these bytes (the precise
+            // self-modifying-code path); the bytes are already in RAM, so
+            // writing them back changes nothing else. Anything the engines
+            // refuse (a range across two windows) falls back to the full flush.
+            if crate::perfstat::enabled() {
+                use crate::perfstat::*;
+                if state.dirty_full {
+                    add(&FLUSH_FULL_FLAG, 1);
+                } else if ranges.is_empty() {
+                    add(&FLUSH_EMPTY, 1);
+                } else if bytes > DIRTY_BYTES_LIMIT {
+                    add(&FLUSH_BYTES, 1);
+                }
             }
-            unsafe {
-                (*self.state.get()).cache_dirty = false;
+            let ranged = !(state.dirty_full || ranges.is_empty() || bytes > DIRTY_BYTES_LIMIT)
+                && (|| -> Result<(), String> {
+                    for &(begin, end) in &ranges {
+                        let length = (end - begin) as usize;
+                        let source = self.memory_pointer(begin, length, 1)?;
+                        let copy = unsafe { std::slice::from_raw_parts(source, length) }.to_vec();
+                        for cpu in &self.cpus {
+                            cpu.write_memory(begin, &copy)?;
+                        }
+                    }
+                    Ok(())
+                })()
+                .inspect_err(|_| crate::perfstat::add(&crate::perfstat::FLUSH_REFUSED, 1))
+                .is_ok();
+            if ranged {
+                crate::perfstat::add(&crate::perfstat::RANGED_FLUSHES, 1);
+                crate::perfstat::add(&crate::perfstat::RANGED_BYTES, bytes);
+            } else {
+                crate::perfstat::add(&crate::perfstat::FULL_FLUSHES, 1);
+                for cpu in &self.cpus {
+                    cpu.invalidate_code(None)?;
+                }
             }
+            let state = unsafe { &mut *self.state.get() };
+            state.dirty_full = false;
+            state.cache_dirty = false;
         }
         Ok(())
     }

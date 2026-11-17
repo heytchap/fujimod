@@ -6,6 +6,7 @@ mod checkpoint;
 mod counted;
 mod definition;
 mod initial_security;
+mod perfstat;
 pub mod maintenance;
 pub mod memory;
 pub use definition::{Definition, GicCpuInitial, GicInitial, NorImmutablePrefix};
@@ -122,6 +123,10 @@ struct RunState {
     callee_stubs: BTreeMap<(usize, u64), (CalleeStub, u64)>,
     devices: Option<devices::Devices>,
     cache_dirty: bool,
+    // Physical RAM ranges device models wrote since the last code flush, and
+    // whether a whole-cache flush is owed instead (remap, or too many ranges).
+    dirty_ranges: Vec<(u64, u64)>,
+    dirty_full: bool,
     pmu: Vec<Option<fujimod_emulator::board::armv7a::Profile>>,
     // Memory window shown at physical 0 until the guest selects the remap.
     low_alias: Option<usize>,
@@ -675,6 +680,7 @@ fn instruction(c: &Cluster, core: usize, address: u64, size: u32) -> Result<(), 
         unsafe {
             (*c.state.get()).remap_ready = true;
             (*c.state.get()).cache_dirty = true;
+            (*c.state.get()).dirty_full = true;
         }
     }
     if unsafe { (*c.state.get()).cache_dirty } {
@@ -1152,6 +1158,17 @@ fn access(offset: u64, size: u32, write: bool, value: u64, data: *mut c_void) ->
             guard.mmio_access(hook.core, address, size, write)?;
         }
         let device = c.device_access(hook.core, address, size, write, value)?;
+        if perfstat::enabled() {
+            let name = match device {
+                Some(_) => unsafe { (*c.state.get()).devices.as_ref() }
+                    .and_then(|d| d.owner_name(address, size))
+                    .unwrap_or("device?"),
+                None if c.cbar.is_some_and(|b| (0x1000..0x3000).contains(&address.wrapping_sub(b as u64))) => "gic",
+                None if c.timer_base.is_some_and(|b| address.wrapping_sub(b as u64) < 0x1000) => "timer",
+                None => "other",
+            };
+            perfstat::accessed(name, address, u64::from(pc));
+        }
         if let Some((reply, false)) = device {
             return Ok(reply);
         }
@@ -1172,6 +1189,12 @@ fn access(offset: u64, size: u32, write: bool, value: u64, data: *mut c_void) ->
             let relative = address.wrapping_sub(base as u64);
             if (0x1000..0x3000).contains(&relative) {
                 owned = true;
+                let now = state.ticks;
+                if let Some(devices) = state.devices.as_mut()
+                    && devices.interrupt_notice(now)
+                {
+                    state.device_scan_at = state.device_scan_at.min(now);
+                }
                 match state.gic.access(
                     hook.core,
                     relative < 0x2000,
@@ -2175,6 +2198,8 @@ impl Session {
                 callee_stubs: BTreeMap::new(),
                 devices,
                 cache_dirty: false,
+                dirty_ranges: Vec::new(),
+                dirty_full: false,
                 pmu: (0..cores)
                     .map(|core| {
                         pmu_cycles_per_tick.map(|cycles_per_tick| {
@@ -2483,9 +2508,6 @@ impl Session {
     pub fn instruction_points(&self, core: usize, addresses: Vec<u64>) -> Result<(), String> {
         self.inner.host_mutation()?;
         self.inner.cpu(core)?;
-        if self.inner.counted && !addresses.is_empty() {
-            return Err(counted::NEEDS_EXACT.to_owned());
-        }
         if unsafe { (*self.inner.state.get()).driver_guard.is_some() } && !addresses.is_empty() {
             return Err("PC observers cannot change guarded routine inputs".to_owned());
         }
@@ -2498,7 +2520,14 @@ impl Session {
             for &address in &addresses {
                 mark_observed(&mut state.observe_filter, address);
             }
-            state.pc_observers[core] = addresses.into_iter().collect();
+            state.pc_observers[core] = addresses.iter().copied().collect();
+        }
+        if self.inner.counted {
+            // Counted runs observe single addresses, as labels and call
+            // returns do; an observer hook stays installed once added (a
+            // cleared address only stops reaching the callback).
+            let addresses: Vec<u32> = addresses.iter().map(|&a| a as u32).collect();
+            self.inner.observe_addresses(core, &addresses)?;
         }
         Ok(())
     }
@@ -2759,6 +2788,7 @@ impl Session {
                 state.discovery.settle_trials(core, state.per_core[core]);
                 return Ok(());
             }
+            crate::perfstat::add(&crate::perfstat::ENGINE_RUNS, 1);
             let mut exit = cpu.run(Run {
                 begin: u64::from(start),
                 until,

@@ -2,6 +2,39 @@
 use super::*;
 
 impl Session {
+    /// `FUJIMOD_XP4_PERF`: cost counters and the engines' translation
+    /// counters, at most every five wall seconds.
+    fn perf_report(&self) {
+        use std::sync::Mutex;
+        use std::time::Instant;
+        static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+        let mut last = LAST.lock().unwrap();
+        if last.is_some_and(|at| at.elapsed().as_secs() < 5) {
+            return;
+        }
+        *last = Some(Instant::now());
+        let mut engine = std::collections::BTreeMap::<&'static str, u64>::new();
+        for cpu in &self.inner.cpus {
+            if let Ok(counters) = cpu.exit_counters() {
+                for (name, value) in counters {
+                    *engine.entry(name).or_default() += value;
+                }
+            }
+        }
+        let engine: Vec<String> = engine
+            .iter()
+            .filter(|(_, value)| **value != 0)
+            .map(|(name, value)| format!("{name}={value}"))
+            .collect();
+        let state = unsafe { &*self.inner.state.get() };
+        eprintln!(
+            "XP4PERF instr={} ticks={} {} {}",
+            state.instructions,
+            state.ticks,
+            crate::perfstat::line(),
+            engine.join(" ")
+        );
+    }
     pub fn instructions(&self) -> Vec<u64> {
         unsafe { (*self.inner.state.get()).per_core.clone() }
     }
@@ -56,6 +89,9 @@ impl Session {
 
     pub fn run_board_window(&self, limit: u64, quantum: usize, until: Option<u64>) -> Result<(), String> {
         self.inner.host_mutation()?;
+        if crate::perfstat::enabled() {
+            self.perf_report();
+        }
         if quantum == 0 {
             return Err("Board quantum must be positive".to_owned());
         }

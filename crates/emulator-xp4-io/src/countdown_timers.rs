@@ -46,6 +46,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub const CHANNELS: usize = 16;
+/// Event token bit: the interrupt controller changed at the tick in the low
+/// bits (`Devices::interrupt_notice`); parked channels resume after it.
+pub const INTERRUPT_NOTICE: u64 = 1 << 63;
 const CONTROL: u64 = 0x10;
 const COUNTERS: u64 = 0x100;
 const INTERRUPT_ENABLE: u32 = 1 << 16;
@@ -87,6 +90,13 @@ pub struct CountdownTimers {
     lines: [Option<u32>; CHANNELS],
     channels: [Channel; CHANNELS],
     dials: Vec<Dial>,
+    /// Interrupting channels whose next pulse cannot change the interrupt
+    /// controller (a disabled level line, or an edge already pending): they
+    /// leave the deadline scan until the controller is next accessed. Their
+    /// counts stay exact (`Counter::value` is computed from the tick), and
+    /// the pulses they skip would have left every state as it was.
+    /// Host-side scheduling only; never saved.
+    parked: [bool; CHANNELS],
 }
 
 impl CountdownTimers {
@@ -129,6 +139,7 @@ impl CountdownTimers {
             lines,
             channels: Default::default(),
             dials,
+            parked: [false; CHANNELS],
         })
     }
     /// The edge queue of the dial wired to `channel`, filled by the session.
@@ -180,6 +191,9 @@ impl CountdownTimers {
                 cx.set_irq(line, true);
                 cx.set_irq(line, false);
             }
+            self.parked[n] = self.interrupting(n)
+                && self.channels[n].counter.next.is_some()
+                && self.lines[n].is_some_and(|line| !cx.irq_pulse_matters(line));
         }
     }
 }
@@ -312,12 +326,23 @@ impl Device for CountdownTimers {
     fn advance(&mut self, cx: &mut Cx<'_>) {
         self.expire(cx);
     }
-    fn event(&mut self, cx: &mut Cx<'_>, _token: u64) {
+    fn event(&mut self, cx: &mut Cx<'_>, token: u64) {
+        if token & INTERRUPT_NOTICE != 0 {
+            // Expiries up to the controller access found it unchanged since
+            // the channel parked: their pulses were no-ops. Skip them, then
+            // expire normally from there.
+            let at = token & !INTERRUPT_NOTICE;
+            for n in 0..CHANNELS {
+                if std::mem::take(&mut self.parked[n]) {
+                    self.channels[n].counter.expire(at);
+                }
+            }
+        }
         self.expire(cx);
     }
     fn next_deadline(&self, _now: u64) -> Option<u64> {
         (0..CHANNELS)
-            .filter(|&n| self.interrupting(n))
+            .filter(|&n| self.interrupting(n) && !self.parked[n])
             .filter_map(|n| self.channels[n].counter.next)
             .chain(self.dials.iter().filter_map(|d| d.input.events.lock().events.front().map(|e| e.0)))
             .min()

@@ -126,6 +126,12 @@ pub trait Host {
     fn schedule(&mut self, device: usize, at: u64, token: u64);
     /// Assert or release a level interrupt line (GIC-style boards).
     fn set_irq(&mut self, line: u32, level: bool);
+    /// Whether asserting and at once releasing `line` (a one-instant pulse)
+    /// would change interrupt-controller state now. Hosts that cannot tell
+    /// answer true.
+    fn irq_pulse_matters(&self, _line: u32) -> bool {
+        true
+    }
     /// Latch interrupt `line` for core `cpu` (per-core controllers, X70).
     fn raise_irq(&mut self, cpu: usize, line: u32) -> Result<(), String>;
     /// Drive a level input on a particular processor's interrupt controller.
@@ -217,6 +223,10 @@ impl<'a> Cx<'a> {
     }
     pub fn set_irq(&mut self, line: u32, level: bool) {
         self.host.set_irq(line, level);
+    }
+    /// See `Host::irq_pulse_matters`.
+    pub fn irq_pulse_matters(&self, line: u32) -> bool {
+        self.host.irq_pulse_matters(line)
     }
     pub fn raise_irq(&mut self, cpu: usize, line: u32) -> Result<(), String> {
         self.host.raise_irq(cpu, line)
