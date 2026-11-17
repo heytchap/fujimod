@@ -48,6 +48,47 @@ impl Output {
         }
         Ok(rgba)
     }
+    /// `render`, reusing the previous composite when every layer's captured
+    /// source rows (and the canvas) are unchanged. The composite is a pure
+    /// function of those rows, so the pixels are identical; the memory reads
+    /// happen in the same order. The cache is host-only, never device state.
+    pub fn render_cached(
+        &self,
+        mut read: impl FnMut(u64, usize) -> std::result::Result<Vec<u8>, String>,
+        cache: &mut Option<RenderCache>,
+    ) -> std::result::Result<Vec<u8>, String> {
+        pixel_bytes(self.width, self.height)?;
+        let snapshots = self
+            .layers
+            .iter()
+            .map(|l| raster::capture(&mut read, l.plane, self.width, self.height))
+            .collect::<std::result::Result<Vec<_>, String>>()?;
+        if let Some(c) = cache
+            && (c.width, c.height) == (self.width, self.height)
+            && c.snapshots.len() == snapshots.len()
+            && c.snapshots.iter().zip(&snapshots).all(|(a, b)| a.composites_like(b))
+        {
+            return Ok(c.rgba.clone());
+        }
+        let mut rgba = canvas(self.width, self.height)?;
+        for s in &snapshots {
+            raster::composite_snapshot(s, self.width, self.height, &mut rgba)?;
+        }
+        *cache = Some(RenderCache {
+            width: self.width,
+            height: self.height,
+            snapshots,
+            rgba: rgba.clone(),
+        });
+        Ok(rgba)
+    }
+}
+/// The last composite `Output::render_cached` produced and its inputs.
+pub struct RenderCache {
+    width: u32,
+    height: u32,
+    snapshots: Vec<raster::Snapshot>,
+    rgba: Vec<u8>,
 }
 pub fn pixel_bytes(width: u32, height: u32) -> std::result::Result<usize, String> {
     if width == 0

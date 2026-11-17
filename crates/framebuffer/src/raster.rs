@@ -63,6 +63,23 @@ pub struct Snapshot {
     plane: Plane,
     rows: Vec<Vec<u8>>,
 }
+impl Snapshot {
+    /// Whether `composite_snapshot` draws the same pixels for both: the same
+    /// captured rows and the plane fields it reads. The source address,
+    /// stride and vertical source extent only chose which rows were captured
+    /// (double-buffered planes alternate addresses with identical rows).
+    pub fn composites_like(&self, other: &Self) -> bool {
+        let (a, b) = (&self.plane, &other.plane);
+        a.order == b.order
+            && a.source_x == b.source_x
+            && a.source_width == b.source_width
+            && a.sampling == b.sampling
+            && a.work_x == b.work_x
+            && a.work_y == b.work_y
+            && a.work_width == b.work_width
+            && self.rows == other.rows
+    }
+}
 pub fn capture(
     mut read: impl FnMut(u64, usize) -> Result<Vec<u8>, String>,
     p: Plane,

@@ -301,9 +301,12 @@ impl Cluster {
         let cpu = self.cpus[core]
             .counted()
             .ok_or("counted XP4 core without its engine")?;
+        // No guest instruction runs while the settled entries are recorded,
+        // so one fetch translation serves every entry of a 4 KiB page.
+        let mut page = None;
         for address in cpu.take_entries()? {
             let address = u32::try_from(address).map_err(|_| "counted XP4 entry above 4 GiB")?;
-            self.record(core, address, self.word(core, u64::from(address))?);
+            self.record(core, address, self.word_in(core, u64::from(address), &mut page)?);
         }
         Ok(())
     }
@@ -355,8 +358,8 @@ impl Cluster {
             // A full maintenance queue yields the engine after its MCR, and
             // the exact run ends its slice there.
             let full = std::borrow::Borrow::<Core>::borrow(&self.cpus[core])
-                .translation_maintenance_status()
-                .is_ok_and(|s| s.pending >= fujimod_emulator_cpu_unicorn::maintenance::CAPACITY);
+                .translation_maintenance_counts()
+                .is_ok_and(|(_, pending, _)| pending >= fujimod_emulator_cpu_unicorn::maintenance::CAPACITY);
             // Entered instructions count even when settlement fails: the
             // per-instruction hook counted them before they executed.
             let entered = cpu.instruction_progress().unwrap_or(0);

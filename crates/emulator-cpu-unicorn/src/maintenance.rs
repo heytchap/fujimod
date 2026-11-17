@@ -63,6 +63,15 @@ impl Core {
         Ok(status)
     }
 
+    /// The owner token, pending count and poison of `translation_maintenance_status`,
+    /// without copying the front and failed records.
+    pub fn translation_maintenance_counts(&self) -> Result<(u64, u32, u32), String> {
+        let get = self.api.extensions.tlbi_counts.ok_or("Missing TLBI count ABI")?;
+        let (mut owner, mut pending, mut poison) = (0, 0, 0);
+        self.check(unsafe { get(self.raw, ABI, &mut owner, &mut pending, &mut poison) })?;
+        Ok((owner, pending, poison))
+    }
+
     fn check_translation_owner(&self, owner: &Owner) -> Result<(), String> {
         if owner.cpu != self.identity || self.tlbi_owner.get() != Some(owner.token) {
             return Err("Translation owner belongs to a different processor".into());
