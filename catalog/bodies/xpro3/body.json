@@ -109,7 +109,23 @@
     ],
     "profiles": {
       "xpro3-discovery": {
-        "dram_basis": "Sibling assumption: X-T3 5.11 Discovery wiring, inputs and address space reused for an X-Pro3 2.00 emulator attempt. No X-Pro3 measurement; installed capacity unknown."
+        "dram_basis": "Sibling assumption: X-T3 5.11 Discovery wiring, inputs and address space reused for an X-Pro3 2.00 emulator attempt. No X-Pro3 measurement; installed capacity unknown.",
+        "register_maps": {
+          "register_blocks": [
+            {
+              "base": 4294115328,
+              "size": 4096,
+              "idle_bits": [],
+              "basis": "X-Pro3 2.00 pin-level setter 0x10abb7c (X-E4 2.01 twin 0x11e1e64, same address formula) read-modify-writes word +0xa0 of a port page: 0xfff30000 for ports 0-4, 0xfff31000 for ports 5-7 (bit = pin). Reached at ~27M instructions on the discovery boot through 0x10ab420. This virtual page retains the last written words; physical reset values and pin side effects are not modeled."
+            },
+            {
+              "base": 4294119424,
+              "size": 4096,
+              "idle_bits": [],
+              "basis": "X-Pro3 2.00 pin-level setter 0x10abb7c (X-E4 2.01 twin 0x11e1e64, same address formula) read-modify-writes word +0xa0 of a port page: 0xfff30000 for ports 0-4, 0xfff31000 for ports 5-7 (bit = pin). Reached at ~27M instructions on the discovery boot through 0x10ab420. This virtual page retains the last written words; physical reset values and pin side effects are not modeled."
+            }
+          ]
+        }
       }
     }
   }
