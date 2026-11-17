@@ -124,7 +124,29 @@
               "idle_bits": [],
               "basis": "X-Pro3 2.00 pin-level setter 0x10abb7c (X-E4 2.01 twin 0x11e1e64, same address formula) read-modify-writes word +0xa0 of a port page: 0xfff30000 for ports 0-4, 0xfff31000 for ports 5-7 (bit = pin). Reached at ~27M instructions on the discovery boot through 0x10ab420. This virtual page retains the last written words; physical reset values and pin side effects are not modeled."
             }
-          ]
+          ],
+          "spi": {
+            "1": {
+              "base": 4294127616,
+              "parent_clock_ticks": 1,
+              "basis": "Declared catalog input."
+            },
+            "2": {
+              "base": 4294131712,
+              "parent_clock_ticks": 1,
+              "basis": "X-Pro3 2.00 opens a serial unit at 0xfff34000 (serial unit n at 0xfff32000 + n*0x1000, the formula of 0x108a774, which programs its control word; the processor map's units 1, 4 and 5 sit at 0xfff33000/0xfff36000/0xfff37000). Reached at ~532M instructions through 0x11c0788 (device open via 0x1089b58). Same serial-controller model as the processor's units 1/4/5; the attached part is not identified (sibling assumption). Units 1, 4 and 5 are copied unchanged from the processor map because a body map replaces the whole spi map."
+            },
+            "4": {
+              "base": 4294139904,
+              "parent_clock_ticks": 1,
+              "basis": "Declared catalog input."
+            },
+            "5": {
+              "base": 4294144000,
+              "parent_clock_ticks": 1,
+              "basis": "Declared catalog input."
+            }
+          }
         }
       }
     }

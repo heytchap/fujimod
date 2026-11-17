@@ -1074,6 +1074,7 @@ impl Devices {
         strict_backing: bool,
         erased_ranges: Vec<storage::ErasedRange>,
         audio: Option<storage::AudioPacing>,
+        fixed_sinks: Vec<u32>,
     ) -> Result<(Self, Option<storage::ImmutableView>), String> {
         let routes: [u32; 16] = routes
             .try_into()
@@ -1100,7 +1101,7 @@ impl Devices {
         if !erased_ranges.is_empty() { nor = nor.with_erased_ranges(erased_ranges)?; }
         let view = nor.immutable_view();
         let port = storage::port_from_nor(nor);
-        let mut dma = DmaController::new(port.clone(), routes).with_audio(audio)?;
+        let mut dma = DmaController::new(port.clone(), routes).with_audio(audio)?.with_fixed_sinks(fixed_sinks)?;
         if let Some(input) = receiver_input {
             if input.address < 0xff000000 {
                 return Err("Discovery transmit receiver requires a peripheral destination".into());

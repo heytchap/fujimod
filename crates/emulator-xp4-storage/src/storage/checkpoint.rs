@@ -208,6 +208,10 @@ struct DmaState {
     audio: Option<AudioPacing>,
     #[serde(default)]
     microphone_frames: Option<u64>,
+    #[serde(default)]
+    fixed_sinks: Vec<u32>,
+    #[serde(default)]
+    sunk_blocks: u64,
 }
 impl DmaController {
     pub(super) fn restore_state(&mut self, value: &Value) -> Result<(), String> {
@@ -227,6 +231,7 @@ impl DmaController {
         };
         if !mode_matches || state.irq_routes != self.routes
             || state.audio != self.audio
+            || state.fixed_sinks != self.fixed_sinks
             || state.microphone_frames.is_some() != self.microphone().is_some()
             || state.channels.len() != 16
             || state.channels.iter().enumerate().any(|(n, c)| {
@@ -258,6 +263,7 @@ impl DmaController {
         }
         self.standalone_admitted = state.assumptions_recorded.unwrap_or(false);
         self.microphone_frames = state.microphone_frames.unwrap_or(0);
+        self.sunk_blocks = state.sunk_blocks;
         self.channels = state
             .channels
             .try_into()

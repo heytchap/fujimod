@@ -1352,6 +1352,7 @@ impl Session {
             storage_geometry,
             storage_irq,
             storage_dma_audio,
+            storage_dma_fixed_sinks,
             xpp_storage,
             xpp_serial,
             xpp_sub_cpu,
@@ -1588,6 +1589,9 @@ impl Session {
         if standalone_dma.is_some() && (storage_jedec.is_some() || xpp_storage.is_some()) {
             return Err("Standalone XP4 DMA cannot be combined with a storage controller".into());
         }
+        if !storage_dma_fixed_sinks.is_empty() && storage_jedec.is_none() {
+            return Err("XP4 DMA fixed-destination sinks require XP4 storage DMA".into());
+        }
         if storage_dma_audio.is_some() && storage_jedec.is_none() {
             return Err("XP4 DMA audio channels require the XP4 storage controller".into());
         }
@@ -1630,6 +1634,7 @@ impl Session {
                 storage_strict_backing,
                 storage_erased_ranges,
                 storage_dma_audio,
+                storage_dma_fixed_sinks,
             )?;
             frozen_nor = view;
             Some(devices)

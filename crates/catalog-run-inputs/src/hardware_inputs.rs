@@ -508,6 +508,18 @@ pub struct ImagingFramesInput {
     pub period_ticks: u64,
 }
 
+/// A peripheral FIFO word that discards DMA blocks written to it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", schemars(rename = "ResetDmaFixedSink"))]
+pub struct DmaFixedSink {
+    /// Firmware evidence and the assumption the sink stands for.
+    pub basis: String,
+    /// Destination address of the FIFO word.
+    pub address: u64,
+}
+
 /// Instruction throughput of each core against the tick clock.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -1253,6 +1265,10 @@ pub struct HardwareReset {
     /// Declared execution clock.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub execution_clock: Option<ExecutionClock>,
+    /// Declared fixed-destination DMA sinks (XP4 boards): peripheral FIFO
+    /// words a DMA block may write to although no attached part is modeled.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dma_fixed_sinks: Vec<DmaFixedSink>,
     /// Declared battery gauge.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub battery_gauge: Option<BatteryGaugeInputs>,

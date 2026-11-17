@@ -48,6 +48,13 @@
           ],
           "description": "Declared command dials on countdown timer channels."
         },
+        "dma_fixed_sinks": {
+          "description": "Declared fixed-destination DMA sinks (XP4 boards): peripheral FIFO\nwords a DMA block may write to although no attached part is modeled.",
+          "items": {
+            "$ref": "#/$defs/ResetDmaFixedSink"
+          },
+          "type": "array"
+        },
         "dram_refresh": {
           "anyOf": [
             {
@@ -876,6 +883,27 @@
       "required": [
         "register",
         "value"
+      ],
+      "type": "object"
+    },
+    "ResetDmaFixedSink": {
+      "additionalProperties": false,
+      "description": "A peripheral FIFO word that discards DMA blocks written to it.",
+      "properties": {
+        "address": {
+          "description": "Destination address of the FIFO word.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "basis": {
+          "description": "Firmware evidence and the assumption the sink stands for.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "basis",
+        "address"
       ],
       "type": "object"
     },

@@ -967,6 +967,13 @@ pub struct DmaController {
     audio: Option<AudioPacing>,
     /// Frames the test microphone has delivered (see [`TestMicrophone`]).
     microphone_frames: u64,
+    /// Body-declared fixed-destination sinks: peripheral FIFO words whose
+    /// writes leave the chip to a part this board does not model. A block
+    /// to one completes after the default throughput and raises the
+    /// channel's completion IRQ; its bytes are discarded.
+    fixed_sinks: Vec<u32>,
+    /// Blocks discarded into `fixed_sinks`.
+    sunk_blocks: u64,
 }
 impl DmaController {
     pub fn new(port: Shared, routes: [u32; 16]) -> Self {
@@ -979,7 +986,27 @@ impl DmaController {
             request: BTreeMap::new(),
             audio: None,
             microphone_frames: 0,
+            fixed_sinks: Vec::new(),
+            sunk_blocks: 0,
         }
+    }
+    /// Declares fixed-destination sinks (see `fixed_sinks`); empty keeps
+    /// every channel unchanged.
+    pub fn with_fixed_sinks(mut self, sinks: Vec<u32>) -> Result<Self, String> {
+        let unique: std::collections::BTreeSet<_> = sinks.iter().collect();
+        if unique.len() != sinks.len()
+            || sinks.iter().any(|&a| u64::from(a) < PERIPHERAL_FIFOS || a & 3 != 0)
+            || (!sinks.is_empty() && self.port.is_none())
+        {
+            return Err("Invalid XP4 DMA fixed-destination sinks".into());
+        }
+        self.fixed_sinks = sinks;
+        Ok(self)
+    }
+    /// Channel `n` writes a block to a declared fixed-destination sink.
+    fn fixed_sink(&self, n: usize) -> bool {
+        let c = &self.channels[n];
+        !self.paced(n) && c.regs[0x20 / 4] & 4 != 0 && self.fixed_sinks.contains(&c.regs[0x18 / 4])
     }
     /// Declares the audio channels (see [`AudioPacing`]); `None` keeps every
     /// channel unchanged.
@@ -1071,7 +1098,7 @@ impl DmaController {
         }
         Ok(Self { receiver: None, port: None, standalone_admitted: false, channels: Default::default(), routes,
             mux: BTreeMap::new(), mux_changed: [0; 16], request: BTreeMap::new(), audio: None,
-            microphone_frames: 0 })
+            microphone_frames: 0, fixed_sinks: Vec::new(), sunk_blocks: 0 })
     }
     pub fn with_receiver(mut self, receiver: crate::tx_receiver::SharedReceiver) -> Self {
         self.receiver = Some(receiver);
@@ -1286,6 +1313,8 @@ impl DmaController {
         let microphone = self.microphone_block(n)?;
         let audio = self.audio(n).map(|a| a.irq_at_end);
         let paced = self.paced(n);
+        let fixed_sink = self.fixed_sink(n);
+        let mux_word = *self.mux.get(&(0xfff4a500 + (n / 2) as u64 * 4)).unwrap_or(&0);
         let c = &mut self.channels[n];
         let src = u64::from(c.regs[0x14 / 4]);
         let dst = u64::from(c.regs[0x18 / 4]);
@@ -1296,12 +1325,15 @@ impl DmaController {
         // A declared audio FIFO with nothing attached: a receive block is
         // silence, a transmit block leaves the chip.
         let silence = paced && c.regs[0x1c / 4] & 4 != 0 && src >= PERIPHERAL_FIFOS;
-        let sink = paced && c.regs[0x20 / 4] & 4 != 0 && dst >= PERIPHERAL_FIFOS;
+        let sink = (paced && c.regs[0x20 / 4] & 4 != 0 && dst >= PERIPHERAL_FIFOS) || fixed_sink;
         if sink && !size.is_multiple_of(1usize << ((c.regs[0x20 / 4] >> 16) & 3)) {
             return Err("XP4 DMA count is not a multiple of transfer width".into());
         }
         if c.regs[0x20 / 4] & 4 != 0 && !program && !sink && self.receiver.is_none() {
-            return Err("XP4 fixed-destination DMA is not modeled".into());
+            return Err(format!(
+                "XP4 fixed-destination DMA is not modeled (channel {n}, source {src:#x}, destination {dst:#x}, {size} bytes, request {})",
+                (mux_word >> ((n % 2) * 8)) & 63
+            ));
         }
         let data = if (FLASH..FLASH + FLASH_SIZE).contains(&src) {
             let port = self.port.as_ref().ok_or("Standalone DMA cannot read serial flash")?.lock().unwrap();
@@ -1335,6 +1367,9 @@ impl DmaController {
         };
         if sink {
             // The samples leave the chip.
+            if fixed_sink {
+                self.sunk_blocks += 1;
+            }
         } else if !program && c.regs[0x20 / 4] & 4 != 0 {
             if c.regs[0x1c / 4] != 0x20000 || c.regs[0x20 / 4] != 0x20004 || !size.is_multiple_of(4)
             {
@@ -1490,6 +1525,10 @@ impl Device for DmaController {
     fn save(&self) -> Value {
         let mut state = json!({"channels":self.channels.iter().map(|c|json!({"registers":c.regs.to_vec(),"next":c.due,"submitted":c.submitted,"submitted_at":c.submitted_at,"completed":c.completed})).collect::<Vec<_>>(),"irq_routes":self.routes,"request_mux":self.mux,"request_mux_changed":self.mux_changed,"request":self.request});
         if self.receiver.is_some() { state["transmit_receiver_connected"] = json!(true); }
+        if !self.fixed_sinks.is_empty() {
+            state["fixed_sinks"] = json!(self.fixed_sinks);
+            state["sunk_blocks"] = json!(self.sunk_blocks);
+        }
         if let Some(audio) = &self.audio { state["audio"] = json!(audio); }
         if self.microphone().is_some() {
             state["microphone_frames"] = json!(self.microphone_frames);

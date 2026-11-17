@@ -55,27 +55,88 @@
           },
           "inputs": {
             "0": 64511,
-            "14": 0,
+            "1": 0,
             "2": 0,
+            "3": 0,
+            "4": 640,
+            "5": 0,
+            "7": 0,
+            "8": 0,
+            "9": 0,
+            "11": 0,
+            "12": 520,
+            "13": 0,
+            "14": 0,
+            "15": 0,
+            "16": 640,
+            "17": 0,
+            "19": 0,
+            "21": 0,
+            "23": 0,
             "25": 0,
-            "29": 65535,
-            "3": 520,
+            "27": 0,
+            "29": 0,
             "30": 65535,
+            "31": 0,
+            "33": 0,
             "34": 0,
             "35": 0,
             "36": 41472,
             "37": 0,
             "38": 0,
-            "4": 640,
-          "8": 0,
-            "16": 4,
+            "39": 0,
+            "41": 0,
             "42": 0,
             "43": 0,
             "44": 0,
             "45": 0,
+            "47": 0,
+            "49": 0,
+            "51": 0,
+            "53": 0,
+            "55": 0,
+            "56": 0,
+            "57": 0,
+            "59": 0,
+            "61": 0,
+            "63": 0,
             "64": 0,
+            "65": 0,
+            "67": 0,
             "69": 0,
-            "73": 0
+            "71": 0,
+            "73": 0,
+            "75": 0,
+            "77": 0,
+            "79": 0,
+            "81": 0,
+            "83": 0,
+            "85": 0,
+            "87": 0,
+            "89": 0,
+            "91": 0,
+            "93": 0,
+            "95": 0,
+            "96": 0,
+            "97": 0,
+            "99": 0,
+            "101": 0,
+            "103": 0,
+            "105": 0,
+            "107": 0,
+            "108": 0,
+            "109": 0,
+            "111": 0,
+            "113": 0,
+            "115": 0,
+            "116": 65535,
+            "117": 0,
+            "119": 0,
+            "120": 65535,
+            "121": 0,
+            "123": 0,
+            "125": 0,
+            "127": 0
           },
           "disable_writes": [
             {
@@ -97,8 +158,12 @@
             44,
             45
           ],
-          "basis": "Declared virtual X-E4 startup inputs; physical SPI levels and power-controller register values are not measured. Register 16 is declared 4 as in the X-T3 virtual cold-boot input and a successful X-E4 loader run; the physical X-E4 value is unmeasured. Register 18 is virtual volatile storage for the observed loader write 0x0097, without a physical power effect. Registers 42\u201345 initialize to zero as observed with declared virtual inputs. Register 25 accepts a zero disable write following the X-S10 profile; its physical effect is not measured."
+          "basis": "Declared virtual X-E4 startup inputs; physical SPI levels and power-controller register values are not measured. Register 16 is declared 4 as in the X-T3 virtual cold-boot input and a successful X-E4 loader run; the physical X-E4 value is unmeasured. Register 18 is virtual volatile storage for the observed loader write 0x0097, without a physical power effect. Registers 42–45 initialize to zero as observed with declared virtual inputs. Register 25 accepts a zero disable write following the X-S10 profile; its physical effect is not measured. X-Pro3 2.00 frames the register differently from the X-E4: its reader 0x10bea64 sends (register & 0x3f) << 18 | flag << 17 in three bytes (0x10bdaf4), so this model register (first frame byte) is the X-Pro3 register times 4 (plus the flag bit 1); key 8 is X-Pro3 register 2. Keys 12 and 16 are X-Pro3 registers 3 and 4, 10-bit samples (0x10bf840 keeps bits 0-9 in 0x16aada2; 0x10bf598/0x10bf8f8 read 3 and 4); declared 520 and 640, the X-E4 2.01 values of its registers 3 and 4, assumed to be the same power-controller samples (healthy supply). Key 16 was 4 (an X-E4 register-16 copy) before 2026-11-17. An X-Pro3 write (0x10becbc) is the same three-byte frame with bit 16 set (first byte register*4 + flag*2 + 1) and no checksum byte, so this model reads it as an input and the written value is discarded: keys 9 (register 2, the rear sub-monitor init-done bit written by 0x10f19a0), 69 (register 17) and 73 (register 18) are such writes, declared 0. Keys 93 and 96: the key-condition poller 0x10dfedc (via 0x10dfb7c) writes register 23 = 0x400, then reads register 24 and reports the condition true when (value & 0x1c) == 0xc; declared 0 (condition false, assumed idle/not asserted). Registers 32 and up have bit 7 set in the first byte and read as 0 in this model. Keys 56, 116 and 120 are X-Pro3 registers 14, 29 and 30 with the X-E4 2.01 values of the same registers (register 14 status bits read by 0x10bed74 at 0x10bef20). Key 108 is X-Pro3 register 27, read by the battery monitor 0x10beab4 (0x10bf8f8) and only stored at 0x16aadd2; declared 0. All write keys 4r+1 and 4r+3 (registers 0-31, flag 0/1) are declared 0 so every X-Pro3 power-register write is accepted and discarded (no stored value, no power effect); reads stay per register."
         }
+      },
+      "2": {
+        "level": "low",
+        "basis": "Declared virtual idle input for X-Pro3 serial unit 2 (0xfff34000): every received bit reads 0. The attached part is not identified; not measured."
       },
       "4": {
         "level": "low",
@@ -269,11 +334,12 @@
       ]
     },
     "execution_clock": {
-      "basis": "Estimated, not measured: four Cortex-A7 cores at roughly 1.2 GHz against the 54 MHz device tick give about 22 instructions per tick at one instruction per cycle; 24 is the ratio the other bodies' overlays declare. At one instruction per tick the sensor command and SD card paths overlap in time (a card in slot 1 stops the strict boot at 646,309,679 instructions with 'reconfiguring active sensor command'); at 24 the same run reaches REC with the card-inserted message posted.",
+      "basis": "Each Cortex-A7 core runs 8 instructions per 54 MHz timer tick (432M instructions per second) and the four cores run in parallel guest time, the clock declared for the X-E4 2.01 (xe4-201-card/handoff). The X-Pro3 is the same X-Processor 4 SoC (soc_id xp4, four Cortex-A7 cores, same 54 MHz device tick), so the X-E4 bounds carry over: this is an effective throughput, not a measured clock (no PLL setup in the update image; neither the kernel nor the application reads PMCCNTR, CNTFRQ or CNTPCT). On the X-E4 the old one-instruction-per-tick aggregate clock produced an emulator-only stock livelock (MOVIE SETTING -> SET UP); 8 is the X-E4 central estimate (bounds 4-14). Replaces the earlier sibling estimate of 24 aggregate instructions per tick (from the X-T3 5.11 profile, where 1 aggregate per tick let the sensor-command and SD-card paths overlap and 24 reached REC); four parallel cores at 8 give up to 32 aggregate.",
       "instructions_per_tick": [
-        24,
+        8,
         1
-      ]
+      ],
+      "parallel_cores": true
     },
     "sd_cards": [
       {
@@ -290,6 +356,12 @@
           "rca": 1,
           "sectors": 16777216
         }
+      }
+    ],
+    "dma_fixed_sinks": [
+      {
+        "address": 4294115396,
+        "basis": "X-Pro3 2.00 rear sub-monitor (task 'cdotlcd' 0x10f1af4, queue 0x93; 176x176 4-bit frame buffer, row stride 0x58 at 0x16b0909, clear 0x10f1680). Its sender 0x10f1844 fills 0x16b4590 and calls 0x10ab318 -> 0x10aa54c, which programs a storage-DMA channel (request ids 0x18/0x19/0x1a/0x1b for serial units 1/2/6/4) to the unit's data word FUN_010abd04 = 0xfff30004 + unit*0x20; unit 2 gives 0xfff30044. The discovery boot sends the 32-byte panel init block (0x10f19a0: 0x40810000 ... 0x70000) at ~26.8M instructions. The panel is not modeled: the block is discarded and the channel completes with its IRQ after the default DMA throughput, so the sender's event wait (0x1150004, flag 3, 200 ticks) sees completion. Firmware tolerates a missing completion (timeout counter 0x16acc18), so discard-and-complete is the healthy-panel assumption, not a measurement. X-T3 and X-E4 boards declare no sink and are unchanged."
       }
     ]
   }
