@@ -274,6 +274,10 @@ pub struct Definition {
     pub mali_v61: Option<fujimod_emulator_xp4_video::mali_v61::Options>,
     #[serde(default = "instruction_rate")]
     pub instructions_per_tick: (u64, u64),
+    /// `instructions_per_tick` is each core's rate: cores run in parallel
+    /// guest time instead of sharing one aggregate instruction clock.
+    #[serde(default)]
+    pub parallel_cores: bool,
     #[serde(default)]
     pub usb: Option<(u64, u32, u64, u64, u8)>,
     #[serde(default)]

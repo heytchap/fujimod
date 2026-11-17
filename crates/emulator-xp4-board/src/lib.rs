@@ -150,13 +150,36 @@ struct Cluster {
     cbar: Option<u32>,
     timer_base: Option<u32>,
     cache_ids: Option<[u32; 3]>,
-    instruction_rate: fujimod_emulator_cpu::timeline::Ratio,
+    /// Guest ticks per accounted instruction. With `parallel_cores` the
+    /// scheduler rescales it per slice by the runnable core count, so each
+    /// core (not the cluster) runs `instructions_per_tick`.
+    instruction_rate: Cell<fujimod_emulator_cpu::timeline::Ratio>,
+    base_rate: (u64, u64),
+    parallel_cores: bool,
     running: Cell<bool>,
     observer_core: Cell<Option<usize>>,
     pc_handler: RefCell<Option<InstructionObserver>>,
     state: UnsafeCell<RunState>,
 }
+/// lcm(1..=4): with parallel cores the ratio numerator is scaled by this so
+/// the denominator stays whole for every runnable count, and the retained
+/// phase (units of 1/numerator ticks) keeps its meaning across slices.
+const PARALLEL_SCALE: u64 = 12;
 impl Cluster {
+    /// Parallel cores: the next slice shares guest time with `runnable`
+    /// cores, so one round of slices advances one slice of time. No-op for
+    /// the aggregate (declared default) clock.
+    pub(crate) fn set_runnable(&self, runnable: usize) -> Result<(), String> {
+        if !self.parallel_cores {
+            return Ok(());
+        }
+        let k = runnable.clamp(1, 4) as u64;
+        self.instruction_rate.set(fujimod_emulator_cpu::timeline::Ratio::new(
+            self.base_rate.0 * PARALLEL_SCALE,
+            self.base_rate.1 * PARALLEL_SCALE / k,
+        )?);
+        Ok(())
+    }
     fn healthy(&self) -> Result<(), String> {
         match unsafe { &(*self.state.get()).failure } {
             Some(error) => Err(error.clone()),
@@ -665,7 +688,7 @@ fn instruction(c: &Cluster, core: usize, address: u64, size: u32) -> Result<(), 
         c.healthy()?;
         let state = unsafe { &mut *c.state.get() };
         state.instructions += 1;
-        let (ticks, phase) = c.instruction_rate.advance_phase(state.tick_phase, 1)?;
+        let (ticks, phase) = c.instruction_rate.get().advance_phase(state.tick_phase, 1)?;
         state.ticks = state.ticks.checked_add(ticks as u64).ok_or("A7 guest time overflow")?;
         state.tick_phase = phase;
         state.per_core[core] += 1;
@@ -715,7 +738,7 @@ fn instruction(c: &Cluster, core: usize, address: u64, size: u32) -> Result<(), 
     }
     let state = unsafe { &mut *c.state.get() };
     state.instructions += 1;
-    let (ticks, phase) = c.instruction_rate.advance_phase(state.tick_phase, 1)?;
+    let (ticks, phase) = c.instruction_rate.get().advance_phase(state.tick_phase, 1)?;
     state.ticks = state
         .ticks
         .checked_add(ticks as u64)
@@ -1387,16 +1410,24 @@ impl Session {
             mali_v61,
             usb_condition,
             instructions_per_tick,
+            parallel_cores,
             usb,
             usb_phy,
             xpp_boot,
             pmu_cycles_per_tick,
             xpp_serial_replies,
         } = definition;
-        let instruction_rate = fujimod_emulator_cpu::timeline::Ratio::new(
-            instructions_per_tick.0,
-            instructions_per_tick.1,
-        )?;
+        let instruction_rate = if parallel_cores {
+            fujimod_emulator_cpu::timeline::Ratio::new(
+                instructions_per_tick.0 * PARALLEL_SCALE,
+                instructions_per_tick.1 * PARALLEL_SCALE,
+            )?
+        } else {
+            fujimod_emulator_cpu::timeline::Ratio::new(
+                instructions_per_tick.0,
+                instructions_per_tick.1,
+            )?
+        };
         if instructions_per_tick.0 < instructions_per_tick.1 {
             return Err("A7 needs at least one instruction per guest tick".to_owned());
         }
@@ -2155,7 +2186,9 @@ impl Session {
             cbar,
             timer_base,
             cache_ids,
-            instruction_rate,
+            instruction_rate: Cell::new(instruction_rate),
+            base_rate: instructions_per_tick,
+            parallel_cores,
             running: Cell::new(false),
             observer_core: Cell::new(None),
             pc_handler: RefCell::new(None),
