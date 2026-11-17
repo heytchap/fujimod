@@ -333,6 +333,14 @@
         0,
         0
       ]
+    },
+    "execution_clock": {
+      "basis": "Each Cortex-A7 core runs 8 instructions per 54 MHz timer tick (432M instructions per second) and the four cores run in parallel guest time. This is an effective throughput, not a measured clock: the update image carries no PLL setup and neither the kernel nor the application reads PMCCNTR, CNTFRQ or CNTPCT, so the core clock cannot be decoded from it. Bounds: stock's MOVIE SETTING -> SET UP step livelocks when core 0 runs below about 216M instructions per second (one 27M-instruction UILIB draw pass must fit in its 0.125 s tick), and the camera does not livelock, so the rate is at least 4 per tick; a Cortex-A7 at 1.0-1.3 GHz retiring the 0.40 instructions per cycle measured on the camera for X70 UI code gives 7.4-9.6 per tick, and 0.6 per cycle would give up to 14. 8 is the central estimate. The previous default (one instruction per tick shared by all cores) ran core 0 at 20-50M instructions per second and produced the stock livelock in the emulator only.",
+      "instructions_per_tick": [
+        8,
+        1
+      ],
+      "parallel_cores": true
     }
   }
 }

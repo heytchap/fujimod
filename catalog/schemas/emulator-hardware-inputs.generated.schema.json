@@ -925,6 +925,13 @@
             }
           ],
           "type": "array"
+        },
+        "parallel_cores": {
+          "description": "The ratio is each core's own rate: cores run in parallel guest time\n(XP4 boards). Absent or false: one aggregate rate shared by all cores.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "required": [

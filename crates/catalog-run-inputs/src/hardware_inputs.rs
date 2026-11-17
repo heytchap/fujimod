@@ -518,6 +518,10 @@ pub struct ExecutionClock {
     pub basis: String,
     /// Instructions per tick as numerator and denominator.
     pub instructions_per_tick: (u64, u64),
+    /// The ratio is each core's own rate: cores run in parallel guest time
+    /// (XP4 boards). Absent or false: one aggregate rate shared by all cores.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parallel_cores: Option<bool>,
 }
 
 /// PLLs running at kernel entry.

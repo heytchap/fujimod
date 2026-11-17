@@ -127,7 +127,7 @@ impl Cluster {
         }
         let state = unsafe { &mut *self.state.get() };
         state.instructions += n;
-        let (ticks, phase) = self.instruction_rate.advance_phase(state.tick_phase, n)?;
+        let (ticks, phase) = self.instruction_rate.get().advance_phase(state.tick_phase, n)?;
         state.ticks = state
             .ticks
             .checked_add(u64::try_from(ticks).map_err(|_| "A7 guest time overflow")?)
@@ -149,7 +149,7 @@ impl Cluster {
         let Some(at) = device.into_iter().chain(timer).min() else {
             return Ok(u64::MAX);
         };
-        self.instruction_rate.budget(now, state.tick_phase, at)
+        self.instruction_rate.get().budget(now, state.tick_phase, at)
     }
     /// Brings guest time up to the running processor's exact entry count
     /// (the current instruction included).
