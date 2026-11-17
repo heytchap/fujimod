@@ -342,6 +342,7 @@ impl Cluster {
                 (*self.state.get()).counted_core = Some(core);
             }
             let begin = u64::from(self.reg(core, arm::PC)?);
+            crate::perfstat::add(&crate::perfstat::ENGINE_RUNS, 1);
             let mut exit = cpu.run(Run {
                 begin,
                 until: None,
