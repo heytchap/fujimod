@@ -1,0 +1,120 @@
+{
+  "$schema": "https://fujimod.com/schemas/settings.generated.schema.json",
+  "schema": 1,
+  "id": "xpro3-200-settings",
+  "firmware_id": "xpro3-200",
+  "source": {
+    "flash_offset": 2490368,
+    "address": 15863808,
+    "size": 7530776,
+    "sha256": "c45dbd72ba3f2733c73713ae301fb0ac3c359df14d5cae5c0d94cfe6bb154f23"
+  },
+  "defaults": {
+    "address": 22804476,
+    "size": 576,
+    "sha256": "733d0f423f6c481197a6ae2b8e73d6b33466c999884ab538fa966aca05177352"
+  },
+  "fields": [],
+  "profile": {
+    "header": {
+      "address": 22806244,
+      "size": 16,
+      "sha256": "2e99e8c30aeb4434dcd0fe83deea0a22c5631b5aa35eeec16a45be91ddd44856"
+    },
+    "loader_offset": 328,
+    "records": {
+      "main": {
+        "block": 1018,
+        "bytes": 32768,
+        "defaults_offset": 260,
+        "parity_offset": 31740,
+        "defaults": {
+          "address": 22990848,
+          "size": 31444,
+          "sha256": "d5d067c75d93d1c187f84919cbfa2444b7e5d7dea5e3d007ae4996baff905658"
+        },
+        "fields": [
+          {
+            "offset": 31736,
+            "bytes": [
+              2,
+              0
+            ],
+            "basis": "settings_record_save 0x113fc04 stamps 0x15bf7f6/0x15bf7f7 into main +0x7bf8/+0x7bf9."
+          },
+          {
+            "offset": 640,
+            "bytes": [
+              4
+            ],
+            "basis": "Backup version key 1 (UI record +0x18c); 0x10114e4 migrates a store below 4 and clears the date-set flag; this virtual profile is current."
+          },
+          {
+            "offset": 3720,
+            "bytes": [
+              1
+            ],
+            "basis": "Setup key 8 (UI record +0xd94), read by 0x102129c; zero leaves first-boot status 5; this virtual profile has finished setup."
+          }
+        ]
+      },
+      "custom": {
+        "block": 992,
+        "bytes": 32768,
+        "defaults_offset": 260,
+        "parity_offset": 31740,
+        "defaults": {
+          "address": 22806260,
+          "size": 7168,
+          "sha256": "00139b2d35451cd16fc9a985641dea5581c2c2fd96232cd01334e3f9e0512772"
+        },
+        "fields": []
+      },
+      "format": {
+        "block": 1016,
+        "bytes": 16,
+        "defaults": {
+          "address": 23381016,
+          "size": 8,
+          "sha256": "ec243aa91cf1dcd155864e695f721f7dd309c6edbd142b36a340718d5c4f5f72"
+        },
+        "defaults_offset": 0,
+        "parity_offset": 8,
+        "fields": []
+      }
+    }
+  },
+  "settings": {
+    "debug": {
+      "store": "ram",
+      "offset": 247,
+      "values": {
+        "off": [
+          0
+        ],
+        "on": [
+          1
+        ]
+      }
+    },
+    "setup": {
+      "store": "header",
+      "offset": 12,
+      "values": {
+        "done": [
+          30
+        ]
+      }
+    },
+    "language": {
+      "store": "main",
+      "offset": 737,
+      "values": {
+        "en": [
+          1
+        ]
+      }
+    }
+  },
+  "sections": []
+}

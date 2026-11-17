@@ -195,7 +195,7 @@
         4088,
         351,
         2643,
-        3625,
+        2108,
         2004,
         4093,
         2258,
@@ -207,31 +207,31 @@
         8,
         10
       ],
-      "basis": "Sample array read from an X-T3 in still shooting with no button pressed. Dials: drive BKT, evaluative metering, ISO 160, shutter 250x, exposure compensation -2 1/3 EV. Channels 3, 4, 9 and 11 are button ladders at rest."
+      "basis": "Sample array read from an X-T3 in still shooting with no button pressed (dials: drive BKT, evaluative metering, ISO 160, shutter 250x, exposure compensation -2 1/3 EV), reused for the X-Pro3 except channel 7. X-Pro3 2.00 channel 7 is the exposure-compensation dial (scanner rows 67-86, kind 1, configuration bands 0x36f8..0x3746 read by 0x113a470); 2108 is the midpoint of the 0 EV band (configuration u16 at 0x371c..0x371e = 2012..2205). Channel 3 is the MENU/OK, DISP/BACK and Q ladder (bands 0..180, 524..810, 811..2529); 4088 lies outside every band (released). Not measured on an X-Pro3."
     },
     "gpio_input": {
       "levels": [
-        3,
+        27667,
+        0,
+        8192,
         0,
         0,
         0,
+        22,
+        120,
+        624,
         0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
+        256,
         0,
         0,
         0,
         0,
         0
       ],
-      "basis": "Declared catalog input."
+      "basis": "Declared released idle levels from the X-Pro3 2.00 key scanner table 0x1642d28 (105 rows of 0x20 bytes; 0x10dfcfc / 0x10dfb7c: +0 key, +9 kind, +0xc source, +0x10/+0x14 bounds). Kind 2/3/4 rows read GPIO (source = port << 16 | pin, via 0x108e008) and report pressed at level 0, so every such pad idles high: bank 0 pins 0, 1 (S1, S2), 11 (key 0xf), 13 (CMD_PUSH), 14 (Fn) = 0x6803, plus pins 4 and 10 = 0x6c13: scanner rows 24/25 (keys 0x32/0x34, events 78/80, 0x10df82c/0x10df7f4) read GPIO 0.10 or 0.4 (0x10e0384, chosen by configuration byte 0x19ba7) and report 0x32 at level 0, 0x34 at level 1; with 0x32 the stock firmware moves LCDC1 to the 1280x960 EVF timing (display table 0x164634c row 1) on the REC -> SET UP mode change and never draws the page, with 0x34 it stays on the 900x600 rear LCD, so 0x34 is taken as the rear LCD open (hinge) reading; pin 12 stays low for the GIC 179 route below; bank 2 pin 13 (FUNCTION2) = 0x2000; bank 6 pins 1 (ND), 2 (EVF_OVF) and 4 = 0x16 (6.4 is the remote-release detect row 0x1643a48, key 0x3c, kind 2, pressed at 0; while it reads 0 the S1/S2 rows 0x10df774 / 0x10df6f0 follow GPIO 0.8 / 0.9 and S1 read pressed, which kept MENU from opening); bank 8 pins 4 (AE/AF-L), 5 (DRIVE), 6 (PLAY), 9 (key 0x20) = 0x270. Bank 7 pins 3-6 = 0x78: the focus lever, sampled by 0x10e0384 / 0x10e0624 into 0x16abc0c..0x16abc18 (active low: 7.6 up, 7.5 down, 7.3 right, 7.4 left; 0x10dee04 maps them to keys 0x48-0x4f) and released when all four are high. Bank 10: pin 4 (key 0xd, CARD) is low = card present (with it high the REC screen shows NO MEMORY CARD; low mounts the declared card: 544 frames), pin 8 (key 0xe, unnamed event 15) is held high (released, not identified). The X-T3 sibling levels (bank 0 = 3, rest 0) held twelve keys pressed, among them PLAY, Fn, DRIVE and the lever (up-right). Not measured on an X-Pro3."
     },
     "gpio_interrupts": {
-      "basis": "Shutter button. The firmware's key scanner reads GPIO 0.0 (S1) and 0.1 (S2) through the bank's data register (0xfff41014) and reports a key pressed when its level is 0, so both are active low. The firmware registers the two pads' interrupts as GIC 167 and 168, level-sensitive and routed to CPU0, through the GICv2 distributor. Its arm, dispatch and disarm paths write only the distributor, and it arms 167 while S1 is released, so each line is asserted while its pad is low.",
+      "basis": "Shutter button. The firmware's key scanner reads GPIO 0.0 (S1) and 0.1 (S2) through the bank's data register (0xfff41014) and reports a key pressed when its level is 0, so both are active low. The firmware registers the two pads' interrupts as GIC 167 and 168, level-sensitive and routed to CPU0, through the GICv2 distributor. Its arm, dispatch and disarm paths write only the distributor, and it arms 167 while S1 is released, so each line is asserted while its pad is low. X-Pro3 2.00 adds GIC 179 on GPIO 0.12, declared asserted while the pad is low (it idles low): the shutter task 'fshut' (thread 104, 0x11ff724) runs a close/open sequence when reccont posts 0x1770 on the REC -> SET UP mode change (handler 0x1200f14; step table 0x15e6420); one step arms interrupt source 0x1b (0x11ffcdc -> 0x11bef94 with callback 0x11ffcfc, which disarms it and posts the next step 0x176e) and waits. Source 0x1b is row 0x88 01 0c of the source table 0x15e48b4, descriptor 0x14391d8 + 0x88 * 16 = line 0xb3 (179), priority 0xc0, CPU mask 8. The pin is inferred from the line numbering: sources pair GPIO 0.n lines 151 + n (byte 2 = 2) and 167 + n (byte 2 = 1), and S1/S2 (GPIO 0.0/0.1) are 167/168, so line 179 is GPIO 0.12 (index 0x0c); no key row reads 0.12. Without a route the sequence never advances, reccont never answers the ui task and the SET UP tab freezes on its first frame. Asserted-at-arm is the healthy-shutter assumption (the curtain reports its position at once); the shutter motor and sensor timing are not modeled or measured.",
       "routes": [
         {
           "port": 0,
@@ -243,6 +243,12 @@
           "port": 0,
           "pin": 1,
           "line": 168,
+          "active_high": false
+        },
+        {
+          "port": 0,
+          "pin": 12,
+          "line": 179,
           "active_high": false
         }
       ]
