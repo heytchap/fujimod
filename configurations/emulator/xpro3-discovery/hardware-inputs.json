@@ -176,7 +176,7 @@
     },
     "serial_flash": {
       "contents": "registered-update",
-      "jedec_id": 0,
+      "jedec_id": 2145056,
       "geometry": {
         "erase_bytes": 131072,
         "page_bytes": 256,
@@ -184,7 +184,7 @@
         "page_ticks": 512,
         "basis": "Declared catalog input."
       },
-      "basis": "Declared catalog input."
+      "basis": "Declared catalog input. JEDEC ID 20 bb 20 (lane 5, 2026-11-17) is declared, not read from an X-Pro3: it is the 64 MiB NOR part observed on an X-E4. On a boot-ROM card start the card's first stage reads the ID into the loader handoff record the kernel copies to 0x83098..0x830a8, and flash/font init 0x113ae60 -> 0x1091de8 -> 0x10935f4 accepts only manufacturer 0x2c, 0xc2 or 0x20 (with ID 0 core 0 halts at 0x1163724). The X-Pro3 image spans 0x3f74000 bytes (a 64 MiB part), and manufacturer 0x20 matches the X-T30 2.01 record the flash start declares in its loader handoff."
     },
     "adc_input": {
       "samples": [
