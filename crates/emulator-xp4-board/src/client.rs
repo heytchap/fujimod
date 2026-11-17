@@ -94,6 +94,12 @@ impl Session {
         let target = unsafe { (*self.inner.state.get()).instructions }
             .checked_add(limit)
             .ok_or_else(|| "Instruction budget overflows".to_owned())?;
+        let result = self.run_slices(target, quantum);
+        // Direct single-core runs outside the scheduler keep the base rate.
+        self.inner.set_runnable(1)?;
+        result
+    }
+    fn run_slices(&self, target: u64, quantum: usize) -> Result<(), String> {
         loop {
             self.inner.healthy()?;
             let state = unsafe { &*self.inner.state.get() };
@@ -121,6 +127,7 @@ impl Session {
                 .find(|core| *core >= self.next_core.get())
                 .unwrap_or(runnable[0]);
             self.next_core.set((core + 1) % self.inner.cpus.len());
+            self.inner.set_runnable(runnable.len())?;
             self.run(
                 core,
                 quantum.min(usize::try_from(remaining).unwrap_or(usize::MAX)),
