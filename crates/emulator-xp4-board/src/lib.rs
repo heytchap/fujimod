@@ -360,15 +360,44 @@ impl Cluster {
         // directly instead of the observational read (page-size query, region
         // copy and physical read on every instruction). Explicit windows lie
         // above DRAM; only the low boot window overlaps it until the remap.
-        if let Ok(physical) = self.cpus[core].translate(address, Access::Fetch) {
-            let low = unsafe { (*self.state.get()).low_alias }
-                .map_or(0, |index| self.memory[index].data.len() as u64);
-            if physical >= low && physical & 3 == 0 && physical + 4 <= self.ram.len() as u64 {
-                return Ok(u32::from_le(unsafe {
-                    std::ptr::read(self.ram.as_ptr().add(physical as usize).cast::<u32>())
-                }));
-            }
+        if let Ok(physical) = self.cpus[core].translate(address, Access::Fetch)
+            && let Some(word) = self.dram_word(physical)
+        {
+            return Ok(word);
         }
+        self.observed_word(core, address)
+    }
+    /// `word` for a run of addresses translated under one unchanged MMU
+    /// state: `page` keeps the last successful fetch translation of a 4 KiB
+    /// virtual page (the smallest ARMv7-A page, so one descriptor covers it).
+    fn word_in(&self, core: usize, address: u64, page: &mut Option<(u64, u64)>) -> Result<u32, String> {
+        let virtual_page = address & !0xfff;
+        let physical = match *page {
+            Some((v, p)) if v == virtual_page => Some(p | (address & 0xfff)),
+            _ => match self.cpus[core].translate(address, Access::Fetch) {
+                Ok(physical) => {
+                    *page = Some((virtual_page, physical & !0xfff));
+                    Some(physical)
+                }
+                Err(_) => {
+                    *page = None;
+                    None
+                }
+            },
+        };
+        if let Some(word) = physical.and_then(|p| self.dram_word(p)) {
+            return Ok(word);
+        }
+        self.word(core, address)
+    }
+    fn dram_word(&self, physical: u64) -> Option<u32> {
+        let low = unsafe { (*self.state.get()).low_alias }
+            .map_or(0, |index| self.memory[index].data.len() as u64);
+        (physical >= low && physical & 3 == 0 && physical + 4 <= self.ram.len() as u64).then(|| {
+            u32::from_le(unsafe { std::ptr::read(self.ram.as_ptr().add(physical as usize).cast::<u32>()) })
+        })
+    }
+    fn observed_word(&self, core: usize, address: u64) -> Result<u32, String> {
         let mut bytes = [0; 4];
         self.cpus[core].read_virtual(address, Access::Fetch, &mut bytes)?;
         Ok(u32::from_le_bytes(bytes))

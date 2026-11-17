@@ -9,7 +9,29 @@ pub(crate) trait CodeOwner {
 use fujimod_emulator_cpu::ExecutionPolicy;
 use fujimod_emulator_cpu::exclusive;
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+// Index-keyed maps on the per-run and per-translation paths: a multiply
+// hash instead of SipHash. Nothing depends on their iteration order (it was
+// random per process before).
+type HashMap<K, V> = std::collections::HashMap<K, V, std::hash::BuildHasherDefault<IndexHasher>>;
+type HashSet<K> = std::collections::HashSet<K, std::hash::BuildHasherDefault<IndexHasher>>;
+#[derive(Default)]
+struct IndexHasher(u64);
+impl std::hash::Hasher for IndexHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for &byte in bytes {
+            self.write_u64(u64::from(byte));
+        }
+    }
+    fn write_u64(&mut self, n: u64) {
+        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+    fn write_usize(&mut self, n: usize) {
+        self.write_u64(n as u64);
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
 use std::rc::{Rc, Weak};
 use std::sync::{Arc, Mutex};
 

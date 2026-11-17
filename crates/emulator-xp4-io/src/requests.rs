@@ -29,6 +29,10 @@ pub struct Requests {
     /// Each block's `[base, base + 0x100)` window.
     blocks: Vec<(u64, u64)>,
     generation: u64,
+    /// The earliest `due` tick of `words` (derived; the device scan asks for
+    /// it at every boundary).
+    #[serde(skip)]
+    earliest: Option<u64>,
 }
 impl Requests {
     pub fn new(inputs: &[(u64, u64)]) -> Result<Self, String> {
@@ -63,7 +67,11 @@ impl Requests {
             registers: BTreeMap::new(),
             blocks,
             generation: 0,
+            earliest: None,
         })
+    }
+    fn refresh_earliest(&mut self) {
+        self.earliest = self.words.values().filter_map(|w| w.due.map(|d| d.0)).min();
     }
     fn in_block(&self, address: u64) -> bool {
         self.blocks
@@ -100,6 +108,7 @@ impl Device for Requests {
             if value == 0 {
                 word.value = 0;
                 word.due = None;
+                self.refresh_earliest();
                 return;
             }
             if word.due.is_some() {
@@ -113,6 +122,7 @@ impl Device for Requests {
             let at = cx.now() + word.ticks;
             word.due = Some((at, self.generation));
             cx.schedule(at, self.generation);
+            self.refresh_earliest();
             return;
         }
         if self.in_block(address) {
@@ -122,7 +132,7 @@ impl Device for Requests {
         cx.unmodeled();
     }
     fn next_deadline(&self, _: u64) -> Option<u64> {
-        self.words.values().filter_map(|w| w.due.map(|d| d.0)).min()
+        self.earliest
     }
     fn event(&mut self, cx: &mut Cx<'_>, token: u64) {
         for (&address, word) in &mut self.words {
@@ -143,6 +153,7 @@ impl Device for Requests {
                 ));
             }
         }
+        self.refresh_earliest();
     }
     fn save(&self) -> Value {
         json!(self)
@@ -166,6 +177,7 @@ impl Device for Requests {
             return Err("Invalid XP4 request checkpoint or clock input".into());
         }
         *self = state;
+        self.refresh_earliest();
         Ok(())
     }
 }

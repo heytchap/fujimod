@@ -66,6 +66,7 @@ pub struct MemRegion {
 pub struct Extensions {
     pub tlbi_attach: Option<unsafe extern "C" fn(Engine, u32, u64) -> Error>,
     pub tlbi_status: Option<unsafe extern "C" fn(Engine, u32, *mut TlbiInfo) -> Error>,
+    pub tlbi_counts: Option<unsafe extern "C" fn(Engine, u32, *mut u64, *mut u32, *mut u32) -> Error>,
     pub tlbi_ack: Option<unsafe extern "C" fn(Engine, u32, u64, u64) -> Error>,
     pub replace_backing: Option<unsafe extern "C" fn(Engine, u64, u64, u32, *mut c_void) -> Error>,
     pub write_hook_pc_sync: Option<unsafe extern "C" fn(Engine, bool) -> Error>,
@@ -232,6 +233,13 @@ mod linked {
     unsafe extern "C" {
         fn uc_embedder_tlbi_attach(engine: Engine, abi: u32, owner: u64) -> Error;
         fn uc_embedder_tlbi_status(engine: Engine, abi: u32, info: *mut TlbiInfo) -> Error;
+        fn uc_embedder_tlbi_counts(
+            engine: Engine,
+            abi: u32,
+            owner: *mut u64,
+            pending: *mut u32,
+            poison: *mut u32,
+        ) -> Error;
         fn uc_embedder_tlbi_ack(engine: Engine, abi: u32, owner: u64, sequence: u64) -> Error;
         fn uc_embedder_replace_backing(
             engine: Engine,
@@ -270,6 +278,7 @@ mod linked {
         Extensions {
             tlbi_attach: Some(uc_embedder_tlbi_attach),
             tlbi_status: Some(uc_embedder_tlbi_status),
+            tlbi_counts: Some(uc_embedder_tlbi_counts),
             tlbi_ack: Some(uc_embedder_tlbi_ack),
             replace_backing: Some(uc_embedder_replace_backing),
             write_hook_pc_sync: Some(uc_embedder_set_write_hook_pc_sync),

@@ -86,11 +86,34 @@ impl Maintenance {
         })
     }
 
+    /// `statuses` for the common case: the same checks, in the same order and
+    /// with the same errors, answering only whether every queue is empty and
+    /// unpoisoned (then `statuses` would return all-clean records).
+    fn clean(&self, cpus: &[impl Borrow<Core>]) -> Result<bool, String> {
+        if cpus.len() != self.owners.len() {
+            return Err("Translation domain membership changed".into());
+        }
+        let mut clean = true;
+        for (index, cpu) in cpus.iter().map(Borrow::borrow).enumerate() {
+            if cpu.identity() != self.identities[index] {
+                return Err("Translation processor identity changed".into());
+            }
+            let (owner, pending, poison) = cpu.translation_maintenance_counts()?;
+            if owner != self.tokens[index] || pending > native::CAPACITY {
+                return Err("Invalid translation owner status".into());
+            }
+            clean &= pending == 0 && poison == 0;
+        }
+        Ok(clean)
+    }
+
     fn statuses(&self, cpus: &[impl Borrow<Core>]) -> Result<Vec<Status>, String> {
         if cpus.len() != self.owners.len() {
             return Err("Translation domain membership changed".into());
         }
-        cpus.iter().map(Borrow::borrow).enumerate().map(|(index, cpu)| {
+        // Called around every engine run: one allocation of the right size.
+        let mut statuses = Vec::with_capacity(cpus.len());
+        for (index, cpu) in cpus.iter().map(Borrow::borrow).enumerate() {
             if cpu.identity() != self.identities[index] {
                 return Err("Translation processor identity changed".into());
             }
@@ -98,8 +121,9 @@ impl Maintenance {
             if status.owner != self.tokens[index] || status.pending > native::CAPACITY {
                 return Err("Invalid translation owner status".into());
             }
-            Ok(status)
-        }).collect()
+            statuses.push(status);
+        }
+        Ok(statuses)
     }
 
     pub fn ready(&self, cpus: &[impl Borrow<Core>]) -> Result<(), String> {
@@ -109,6 +133,9 @@ impl Maintenance {
         }
         if state.pending.is_some() {
             return Err("Translation delivery remains incomplete".into());
+        }
+        if self.clean(cpus)? {
+            return Ok(());
         }
         for (core, status) in self.statuses(cpus)?.iter().enumerate() {
             if status.pending != 0 || status.poison != 0 {
@@ -170,6 +197,11 @@ impl Maintenance {
                 return Err("Translation delivery cannot be retried".into());
             }
         }
+        // Every queue empty and clean: nothing to deliver, and the final
+        // `ready` would read the same clean state.
+        if self.clean(cpus)? {
+            return Ok(());
+        }
         let statuses = self.statuses(cpus)?;
         // Poison anywhere freezes the domain before any new peer effect.
         for (core, status) in statuses.iter().enumerate() {
@@ -181,6 +213,12 @@ impl Maintenance {
             }
         }
         let count = statuses.get(source).ok_or("Invalid translation source core")?.pending;
+        if count == 0 {
+            // Nothing to deliver: every status was just read clean (no
+            // poison, no pending work) with no delivery or failure recorded,
+            // which is exactly what the final `ready` would re-read.
+            return Ok(());
+        }
         for _ in 0..count {
             let status = cpus[source].borrow().translation_maintenance_status()?;
             if status.poison != 0 || status.pending == 0 || status.owner != self.tokens[source] {

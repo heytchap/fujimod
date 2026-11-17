@@ -24,6 +24,8 @@ pub struct Lcdc {
     picture: Option<Picture>,
     video: Option<Video>,
     state: State,
+    // Host-only composite cache (not checkpointed; a pure function of RAM).
+    render_cache: Option<fujimod_framebuffer::RenderCache>,
 }
 impl Lcdc {
     pub fn new(
@@ -54,6 +56,7 @@ impl Lcdc {
                 sequence: 0,
                 last_image: None,
             },
+            render_cache: None,
         })
     }
     fn r(&self, offset: usize) -> u32 {
@@ -113,8 +116,10 @@ impl Lcdc {
         let top=planes.last().unwrap();
         let source=top.address;
         let format=if top.order==PixelOrder::YyCbCr{"yycbcr422"}else{"abgr8888-straight"};
-        let rgba=output.render(|a,n|cx.ram_bytes(a,n))?;
-        if self.state.last_image.as_ref() != Some(&(width, height, rgba.clone())) {
+        let rgba=output.render_cached(|a,n|cx.ram_bytes(a,n),&mut self.render_cache)?;
+        if self.state.last_image.as_ref().map(|(w, h, image)| (*w, *h, image.as_slice()))
+            != Some((width, height, rgba.as_slice()))
+        {
             self.state.sequence += 1;
             self.state.last_image = Some((width, height, rgba.clone()));
         }
