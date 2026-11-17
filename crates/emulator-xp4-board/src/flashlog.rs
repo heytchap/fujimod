@@ -7,7 +7,7 @@
 //! to control `+0x0`, clock `+0x4`, sample `+0x10`, mode `+0x14` and the pad register). Unset, the only cost
 //! is one cached flag test per MMIO access. The file is flushed at every controller write, every aperture
 //! store and at process exit. `FUJIMOD_XP4_SD_LOG=<base>[,<base>...]` (hex) adds every CPU store to the
-//! 0x100-byte SD host register window at each base as `D` lines (command and block-count registers), so
+//! 0x200-byte SD host register window at each base as `D` lines (command and block-count registers), so
 //! SD commands and sectors can be counted. `X` lines are execute-in-place page fills (1024 gated aperture word reads each,
 //! not counted as CPU reads).
 use std::collections::BTreeMap;
@@ -73,7 +73,7 @@ fn sd_bases() -> &'static [u64] {
 }
 
 fn sd(address: u64) -> bool {
-    sd_bases().iter().any(|&base| (base..base + 0x100).contains(&address))
+    sd_bases().iter().any(|&base| (base..base + 0x200).contains(&address))
 }
 
 #[inline]
