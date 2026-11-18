@@ -69,6 +69,10 @@ pub struct Definition {
     /// Refuse every write-enable, erase and program request to the NOR.
     #[serde(default)]
     pub storage_write_protect: bool,
+    /// Serial-flash bus timing (ROM-mode mapped reads, DMA throughput);
+    /// absent keeps every NOR access untimed.
+    #[serde(default)]
+    pub storage_timing: Option<fujimod_emulator_xp4_storage::storage::NorTiming>,
     /// Bound external NOR reads to the supplied asset. Omitted preserves
     /// erased bytes beyond the asset; this does not declare chip capacity.
     #[serde(default)]

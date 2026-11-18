@@ -281,6 +281,9 @@
           ],
           "description": "Declared serial flash."
         },
+        "serial_flash_timing": {
+          "description": "Declared serial-flash bus timing (XP4 `storage::NorTiming`); absent is untimed."
+        },
         "shutter": {
           "anyOf": [
             {
@@ -2425,6 +2428,9 @@
         "high_speed": {
           "description": "The card offers high speed (CMD6 group 1 function 1).",
           "type": "boolean"
+        },
+        "latency": {
+          "description": "Declared card timing (`sdhci::latency::Spec`: a preset and seed, or a full model); absent is untimed."
         },
         "rca": {
           "description": "Relative card address the card publishes.",

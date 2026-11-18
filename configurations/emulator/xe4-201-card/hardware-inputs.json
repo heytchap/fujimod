@@ -355,7 +355,7 @@
       {
         "host_base": 4294721536,
         "card": {
-          "basis": "Declared, not measured: the X-T3 Discovery card (an empty 8 GiB SDHC card, one FAT32 partition from sector 8192, 32 KiB clusters) in the SDHCI host 0xfffc4000 of the X-E4 soc map. The X-E4 slot-to-host wiring is not measured.",
+          "basis": "Declared, not measured: the X-T3 Discovery card (an empty 8 GiB SDHC card, one FAT32 partition from sector 8192, 32 KiB clusters) in the SDHCI host 0xfffc4000 of the X-E4 soc map. The X-E4 slot-to-host wiring is not measured. latency: stage 2 card timing (sdhci::latency), preset typ (storage-29 X100F values: command 20-60 us, read access 200-1500 us, block 20-40 us, write busy 2-20 ms, 3% stalls 100-250 ms, 2% GC 50-250 ms) with seed 1, plus the bus model: SDCLK from the host clock register on a 50 MHz base (0x3e03 = 403 kHz identification, 0x103 = 25 MHz, divider 0 = 50 MHz high speed), 1 or 4 data lines, ACMD41 busy 50-300 ms after power-up (spec at most 1 s), R1b busy 5-50 us. FUJIMOD_SD_LATENCY=instant turns it off (flagged in results).",
           "format": {
             "filesystem": "fat32",
             "label": "CAMERA",
@@ -364,7 +364,23 @@
           },
           "high_speed": true,
           "rca": 1,
-          "sectors": 16777216
+          "sectors": 16777216,
+          "latency": {
+            "preset": "typ",
+            "seed": 1,
+            "ticks_per_us": 54,
+            "bus": {
+              "base_clock_hz": 50000000,
+              "init_busy_us": [
+                50000,
+                300000
+              ],
+              "r1b_busy_us": [
+                5,
+                50
+              ]
+            }
+          }
         }
       }
     ],
@@ -375,6 +391,13 @@
         1
       ],
       "parallel_cores": true
+    },
+    "serial_flash_timing": {
+      "basis": "Stage 2 timing ledger (XP4 EMULATOR-XE4.md section 5). ROM-mode mapped reads (SCK divider +0x08 still at reset: boot ROM, stock stage one, our stage) are one single-lane FAST_READ transaction per CPU access, as the camera's C = D boot times require (22,272 single reads vs 2,787 8-word bursts, both 22.3k accesses): 8 opcode + 24 address + 8 dummy (clock 0x0800000b) + 32 data + 8 with chip select high = 80 SCK. The clock is not decodable from code; 3.375 MHz (54 MHz / 16) fits both camera bounds: card D minus card E (identity, 22.3k reads) = 0.53 s within the measured 0.5-2 s, and stock power-on (23.3k ROM-mode reads, 0.55 s) inside its 1 s. dma_bytes_per_second: the stock loader quad 4-byte DMA (0x0a0220ec, divider 0x12), 50 MB/s (quad I/O at ~100 MHz), a typical-part prior; it is common to every boot and moves no card-vs-stock difference. Declared, not measured.",
+      "ticks_per_second": 54000000,
+      "rom_sck_hz": 3375000,
+      "cs_gap_sck": 8,
+      "dma_bytes_per_second": 50000000
     }
   }
 }

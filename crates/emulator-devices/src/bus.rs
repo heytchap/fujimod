@@ -124,6 +124,10 @@ pub trait Host {
     }
     /// Call `device.event(cx, token)` at board time `at`.
     fn schedule(&mut self, device: usize, at: u64, token: u64);
+    /// Hold the accessing processor for `ticks` of guest time: a slow bus
+    /// access (e.g. a serial-flash read) that the instruction waits for.
+    /// Runtimes without per-access timing ignore it.
+    fn stall(&mut self, _ticks: u64) {}
     /// Assert or release a level interrupt line (GIC-style boards).
     fn set_irq(&mut self, line: u32, level: bool);
     /// Whether asserting and at once releasing `line` (a one-instant pulse)
@@ -220,6 +224,10 @@ impl<'a> Cx<'a> {
     }
     pub fn schedule(&mut self, at: u64, token: u64) {
         self.host.schedule(self.device, at, token);
+    }
+    /// See `Host::stall`.
+    pub fn stall(&mut self, ticks: u64) {
+        self.host.stall(ticks);
     }
     pub fn set_irq(&mut self, line: u32, level: bool) {
         self.host.set_irq(line, level);

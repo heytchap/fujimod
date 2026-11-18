@@ -202,6 +202,62 @@ struct ReadBacking {
     erased_ranges: Vec<ErasedRange>,
 }
 
+/// Serial-flash bus timing (declared input; absent = every access untimed).
+///
+/// - A CPU read of the mapped aperture while the controller's SCK divider
+///   (+0x08) is still at its reset value (the boot ROM's state, which the ROM,
+///   stock stage one and our stage all read in) is one SPI transaction per
+///   access, single lane: opcode (8) + address (24, or 32 when the mode
+///   register +0x14 selects 4-byte) + dummy cycles (clock register +0x04 bits
+///   24-27) + 8 per data byte, then `cs_gap_sck` with chip select high, at
+///   `rom_sck_hz`. The accessing core waits for it (`Cx::stall`).
+/// - After the stock loader programs the divider, mapped reads and DMA reads
+///   move at `dma_bytes_per_second` (the loader's quad 4-byte setup; its
+///   clock is not decodable, so the rate is fitted to the stock boot).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct NorTiming {
+    pub ticks_per_second: u64,
+    pub rom_sck_hz: u64,
+    #[serde(default)]
+    pub cs_gap_sck: u64,
+    pub dma_bytes_per_second: u64,
+}
+impl NorTiming {
+    fn validate(&self) -> Result<(), String> {
+        if self.ticks_per_second == 0 || self.rom_sck_hz == 0 || self.dma_bytes_per_second == 0 || self.cs_gap_sck > 1024 {
+            return Err("Invalid XP4 NOR timing".into());
+        }
+        Ok(())
+    }
+    /// Ticks a CPU read of `size` bytes from the aperture takes in the
+    /// controller state (clock +0x04, divider +0x08, mode +0x14).
+    pub fn aperture_ticks(&self, clock: u32, divider: u32, mode: u32, size: u8) -> u64 {
+        let ticks = |n: u128, d: u128| (n * u128::from(self.ticks_per_second)).div_ceil(d) as u64;
+        if divider == 0 {
+            let address = if mode & 0xf == 3 { 32 } else { 24 };
+            let sck = 8 + address + u64::from(clock >> 24 & 0xf) + 8 * u64::from(size) + self.cs_gap_sck;
+            ticks(u128::from(sck), u128::from(self.rom_sck_hz))
+        } else {
+            ticks(u128::from(size), u128::from(self.dma_bytes_per_second))
+        }
+    }
+    /// Ticks a DMA read of `bytes` from the NOR takes.
+    pub fn dma_ticks(&self, bytes: u64) -> u64 {
+        (u128::from(bytes) * u128::from(self.ticks_per_second)).div_ceil(u128::from(self.dma_bytes_per_second)) as u64
+    }
+}
+/// Totals of timed NOR accesses (reported in the controller's state).
+#[derive(Clone, Copy, Debug, Default, serde::Serialize)]
+pub struct NorTimingStats {
+    pub rom_reads: u64,
+    pub rom_ticks: u64,
+    pub fast_reads: u64,
+    pub fast_ticks: u64,
+    pub dma_bytes: u64,
+    pub dma_ticks: u64,
+}
+
 /// External NOR contents and identity, supplied by the board. Uninitialized
 /// bytes are erased unless strict external read backing is selected.
 /// No firmware structures or executable signatures enter it.
@@ -218,8 +274,15 @@ pub struct Nor {
     /// Counts completed erases and programs and changes of the controller's mapped-read state (control, clock, sample,
     /// mode and pad words): a consumer of copies derived from mapped reads compares it to know they are stale.
     epoch: Arc<AtomicU64>,
+    timing: Option<NorTiming>,
+    timing_stats: NorTimingStats,
 }
 impl Nor {
+    pub fn with_timing(mut self, timing: NorTiming) -> Result<Self, String> {
+        timing.validate()?;
+        self.timing = Some(timing);
+        Ok(self)
+    }
     pub fn epoch(&self) -> Arc<AtomicU64> {
         self.epoch.clone()
     }
@@ -247,6 +310,8 @@ impl Nor {
             overlay: BTreeMap::new(),
             pending: None,
             epoch: Arc::new(AtomicU64::new(0)),
+            timing: None,
+            timing_stats: NorTimingStats::default(),
         })
     }
     pub fn with_immutable_prefix(mut self, prefix: ImmutablePrefix) -> Result<Self, String> {
@@ -634,7 +699,22 @@ impl SerialFlashController {
                 let miss = self.gate.as_ref().unwrap().miss_byte;
                 return Ok((0..size).fold(0, |v, n| v | u64::from(miss) << (8 * n)));
             }
-            let bytes = self.port.lock().unwrap().nor.read_array(address, size as usize)?;
+            let mut port = self.port.lock().unwrap();
+            let bytes = port.nor.read_array(address, size as usize)?;
+            if let Some(t) = port.nor.timing {
+                let (clock, divider, mode) = (self.regs[1], self.regs[2], self.regs[5]);
+                let ticks = t.aperture_ticks(clock, divider, mode, size);
+                let stats = &mut port.nor.timing_stats;
+                if divider == 0 {
+                    stats.rom_reads += 1;
+                    stats.rom_ticks += ticks;
+                } else {
+                    stats.fast_reads += 1;
+                    stats.fast_ticks += ticks;
+                }
+                cx.stall(ticks);
+            }
+            drop(port);
             return Ok(bytes
                 .iter()
                 .enumerate()
@@ -957,10 +1037,15 @@ impl Device for SerialFlashController {
     }
     fn save(&self) -> Value {
         let port = self.port.lock().unwrap();
-        json!({"registers":self.regs.to_vec(),"next":self.due,"operations":self.operations,
+        let mut state = json!({"registers":self.regs.to_vec(),"next":self.due,"operations":self.operations,
             "jedec":port.nor.jedec,"nor":port.nor.snapshot(),"stream":port.request,
             "program_fifo":port.program_data,"irq":self.irq,"irq_level":self.irq_level,
-            "mapped_read_gate":self.gate,"pad":self.pad,"mapped_misses":self.mapped_misses})
+            "mapped_read_gate":self.gate,"pad":self.pad,"mapped_misses":self.mapped_misses});
+        if let Some(t) = port.nor.timing {
+            state["timing"] = json!(t);
+            state["timing_stats"] = json!(port.nor.timing_stats);
+        }
+        state
     }
     fn restore(&mut self, value: &Value) -> Result<(), String> {
         self.restore_state(value)
@@ -1496,8 +1581,22 @@ impl Device for DmaController {
             if let Some(started) = self.ready_time(n) {
                 let bytes = u64::from(self.channels[n].regs[0x10 / 4]) + 1;
                 // A declared audio FIFO fills or drains at its own pace.
+                let src = u64::from(self.channels[n].regs[0x14 / 4]);
+                let timed = (FLASH..FLASH + FLASH_SIZE).contains(&src)
+                    .then(|| self.port.as_ref())
+                    .flatten()
+                    .and_then(|p| {
+                        let mut port = p.lock().unwrap();
+                        let t = port.nor.timing?;
+                        let ticks = t.dma_ticks(bytes);
+                        port.nor.timing_stats.dma_bytes += bytes;
+                        port.nor.timing_stats.dma_ticks += ticks;
+                        Some(ticks)
+                    });
                 let duration = if self.paced(n) {
                     self.paced_ticks(n, bytes)
+                } else if let Some(ticks) = timed {
+                    16u64.checked_add(ticks)
                 } else {
                     16u64.checked_add(bytes.div_ceil(16))
                 };
@@ -1656,6 +1755,21 @@ mod tests {
     }
     fn load(dma: &mut DmaController, h: &mut TestHost, address: u64) -> u64 {
         dma.read(&mut Cx::new(h, 0, 0, 0), address, 4)
+    }
+
+    #[test]
+    fn nor_timing_charges_rom_mode_reads_and_dma() {
+        let t = NorTiming { ticks_per_second: 54_000_000, rom_sck_hz: 3_000_000, cs_gap_sck: 8, dma_bytes_per_second: 54_000_000 };
+        // ROM state (clock 0x0800000b: 8 dummy; mode 0x101002: 3-byte): 8 + 24 + 8 + 32 + 8 = 80 SCK.
+        assert_eq!(t.aperture_ticks(0x0800000b, 0, 0x101002, 4), 80 * 18);
+        assert_eq!(t.aperture_ticks(0x0800000b, 0, 0x101003, 4), 88 * 18);
+        assert_eq!(t.aperture_ticks(0x0800000b, 0, 0x101002, 1), 56 * 18);
+        // After the loader programs the divider, reads move at the DMA rate.
+        assert_eq!(t.aperture_ticks(0x0a0220ec, 0x12, 0x101003, 4), 4);
+        assert_eq!(t.dma_ticks(0x20000), 0x20000);
+        assert!(NorTiming { rom_sck_hz: 0, ..t }.validate().is_err());
+        let nor = Nor::new(vec![0; 4096], 0xc22019, Geometry { erase_bytes: 4096, page_bytes: 256, erase_ticks: 1, page_ticks: 1 }).unwrap();
+        assert!(nor.with_timing(t).is_ok());
     }
 
     #[test]

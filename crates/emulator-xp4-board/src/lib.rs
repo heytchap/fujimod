@@ -1391,6 +1391,7 @@ impl Session {
             storage_immutable_prefix,
             storage_mapped_read,
             storage_write_protect,
+            storage_timing,
             storage_strict_backing,
             storage_erased_ranges,
             standalone_dma,
@@ -1679,6 +1680,7 @@ impl Session {
                 storage_strict_backing,
                 storage_erased_ranges,
                 storage_dma_audio,
+                storage_timing,
             )?;
             frozen_nor = view;
             Some(devices)

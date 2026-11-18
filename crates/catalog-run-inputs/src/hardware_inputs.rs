@@ -286,6 +286,10 @@ pub struct SdCardInput {
     pub rca: u64,
     /// Declared 512-byte sectors.
     pub sectors: u64,
+    /// Declared card timing (`sdhci::latency::Spec`: a preset and seed, or
+    /// a full model); absent is untimed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latency: Option<serde_json::Value>,
 }
 
 /// The card in the slot of one SD host at power-on.
@@ -1277,6 +1281,10 @@ pub struct HardwareReset {
     /// Declared SD cards in the slots of the SD hosts at power-on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sd_cards: Vec<SdSlotCard>,
+    /// Declared serial-flash bus timing (XP4 `storage::NorTiming`); absent
+    /// is untimed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub serial_flash_timing: Option<serde_json::Value>,
     /// Declared serial ports with nothing attached: every byte received
     /// reads 0xff.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

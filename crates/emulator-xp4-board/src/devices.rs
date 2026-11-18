@@ -170,6 +170,13 @@ impl Host for PhysicalHost<'_> {
     fn now(&self) -> u64 {
         unsafe { (*self.cluster.state.get()).ticks }
     }
+    // A slow access holds the core: guest time moves on while it waits. Only
+    // the serial-flash timing model asks for it (ROM-mode NOR reads, while one
+    // core runs), so the shared clock stands in for the core's own.
+    fn stall(&mut self, ticks: u64) {
+        let state = unsafe { &mut *self.cluster.state.get() };
+        state.ticks = state.ticks.saturating_add(ticks);
+    }
     fn schedule(&mut self, device: usize, at: u64, token: u64) {
         self.events.insert((at, device, token));
     }
@@ -1171,6 +1178,7 @@ impl Devices {
         strict_backing: bool,
         erased_ranges: Vec<storage::ErasedRange>,
         audio: Option<storage::AudioPacing>,
+        timing: Option<storage::NorTiming>,
     ) -> Result<(Self, Option<storage::ImmutableView>), String> {
         let routes: [u32; 16] = routes
             .try_into()
@@ -1195,6 +1203,7 @@ impl Devices {
         if write_protect { nor = nor.with_write_protect(); }
         if strict_backing { nor = nor.with_strict_backing(); }
         if !erased_ranges.is_empty() { nor = nor.with_erased_ranges(erased_ranges)?; }
+        if let Some(timing) = timing { nor = nor.with_timing(timing)?; }
         let view = nor.immutable_view();
         let port = storage::port_from_nor(nor);
         let mut dma = DmaController::new(port.clone(), routes).with_audio(audio)?;
