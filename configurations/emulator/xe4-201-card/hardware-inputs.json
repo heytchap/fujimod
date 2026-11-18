@@ -171,9 +171,9 @@
       ]
     },
     "gpio_input": {
-      "basis": "Declared virtual GPIO startup levels used by the Discovery run; physical levels are not measured.",
+      "basis": "Declared virtual GPIO startup levels used by the Discovery run; physical levels are not measured. Exception, bank 10 = 4 (the handoff board has 20): GPIO 10.4 is the SD slot switch, active low, and this board declares a card in the slot (sd_cards), so 10.4 reads low. Stock tests it as 0xa0004 through 0x11d8534 -> 0x11d9604 (input register +0x14 when direction register +0x08 bit 4 is set, else the output latch +0x00); 0xe24e34/0xe24e60 start the card driver (0x11d4664 -> 0x11da320) only when it reads 0. The stock loader sets bank 10 +0x08 = 0x7fff on every power-on (write helper 0x4cb0, caller 0x3fc0, about 60k instructions after reset in a boot ROM start), so a ROM-started board reads this pad. A host-placed start skips the loader and reads the zero latch, which hid the old level 20 (no card). The X-Pro3 board (xpro3-discovery) declares 10.4 low for the same switch. Exception, bank 0 = 11 (was 8): GPIO 0.0 and 0.1 are the shutter button S1 and S2, active low (the key scanner rows 4 and 5 at 0x16b1988/0x16b19a8 read the data register 0xfff41014 through 0x11c4440 and report pressed at level 0). With 8 both read low, so the camera booted with the shutter fully pressed, never armed GIC 167/168 and ignored every later press; released at rest, stock arms 167 and 168 after the first scan.",
       "levels": [
-        8,
+        11,
         0,
         0,
         0,
@@ -183,12 +183,29 @@
         0,
         0,
         0,
-        20,
+        4,
         6,
         0,
         0,
         0,
         3
+      ]
+    },
+    "gpio_interrupts": {
+      "basis": "Shutter button, as on the X-T3 (xt3-discovery): S1 = GPIO 0.0 and S2 = GPIO 0.1, active low, are level interrupts GIC 167 and 168. The X-E4 firmware enables 167 and 168 in the GICv2 distributor once the scanner has seen both pads released (emulator observation with this board: enabled set {153,162,172} with the pads low, {153,162,167,168,172} after they read high); each line is asserted while its pad is low. The pad-to-line wiring is not measured on an X-E4.",
+      "routes": [
+        {
+          "port": 0,
+          "pin": 0,
+          "line": 167,
+          "active_high": false
+        },
+        {
+          "port": 0,
+          "pin": 1,
+          "line": 168,
+          "active_high": false
+        }
       ]
     },
     "temperature_input": {
