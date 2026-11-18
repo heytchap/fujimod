@@ -85,6 +85,9 @@ pub struct Extensions {
     pub set_block_exits: Option<unsafe extern "C" fn(Engine, bool) -> Error>,
     /// With block-entry exits: the full exit check follows a block hook that ran.
     pub set_block_hook_exit_check: Option<unsafe extern "C" fn(Engine, bool) -> Error>,
+    pub set_mmio_word_read: Option<
+        unsafe extern "C" fn(Engine, u64, MmioWordRead, *mut c_void) -> Error,
+    >,
     pub set_instruction_counter: Option<unsafe extern "C" fn(Engine, bool) -> Error>,
     pub reset_instruction_counter: Option<unsafe extern "C" fn(Engine) -> Error>,
     pub instruction_counter: Option<unsafe extern "C" fn(Engine) -> u64>,
@@ -184,6 +187,7 @@ pub struct Accounting {
     pub pause_requested: *const u32,
 }
 pub type InsnFilter = unsafe extern "C" fn(*mut c_void, u64, u32) -> c_int;
+pub type MmioWordRead = unsafe extern "C" fn(*mut c_void, u64, *mut u32) -> bool;
 pub type Restart = unsafe extern "C" fn(*mut c_void, u64);
 macro_rules! api {
     ($($field:ident : unsafe extern "C" fn($($args:tt)*) -> $result:ty),+ $(,)?) => {
@@ -274,6 +278,13 @@ mod linked {
         fn uc_embedder_set_parallel_cpus(engine: Engine, enabled: bool) -> Error;
         fn uc_embedder_set_block_exits(engine: Engine, enabled: bool) -> Error;
         fn uc_embedder_set_block_hook_exit_check(engine: Engine, enabled: bool) -> Error;
+        #[cfg(not(target_os = "emscripten"))]
+        fn uc_embedder_set_mmio_word_read(
+            engine: Engine,
+            address: u64,
+            read: MmioWordRead,
+            data: *mut c_void,
+        ) -> Error;
         fn uc_embedder_set_instruction_counter(engine: Engine, enabled: bool) -> Error;
         fn uc_embedder_reset_instruction_counter(engine: Engine) -> Error;
         fn uc_embedder_instruction_counter(engine: Engine) -> u64;
@@ -299,6 +310,10 @@ mod linked {
             set_parallel_cpus: Some(uc_embedder_set_parallel_cpus),
             set_block_exits: Some(uc_embedder_set_block_exits),
             set_block_hook_exit_check: Some(uc_embedder_set_block_hook_exit_check),
+            #[cfg(not(target_os = "emscripten"))]
+            set_mmio_word_read: Some(uc_embedder_set_mmio_word_read),
+            #[cfg(target_os = "emscripten")]
+            set_mmio_word_read: None,
             set_instruction_counter: Some(uc_embedder_set_instruction_counter),
             reset_instruction_counter: Some(uc_embedder_reset_instruction_counter),
             instruction_counter: Some(uc_embedder_instruction_counter),

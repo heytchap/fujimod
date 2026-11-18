@@ -247,6 +247,37 @@ impl Core {
         });
         Ok(())
     }
+    /// Installs a pure MMIO word read before Unicorn's device-access boundary.
+    ///
+    /// # Safety
+    /// The callback and data must remain valid for the engine's lifetime. The
+    /// callback must only accept reads that require no hooks or execution exits
+    /// and must not mutate the engine or modeled state.
+    pub unsafe fn set_mmio_word_read(
+        &self,
+        address: u64,
+        read: crate::ffi::MmioWordRead,
+        data: *mut c_void,
+    ) -> Result<(), String> {
+        let cpu = self.raw();
+        cpu.check_tlbi_mutation()?;
+        if let Some(set) = cpu.api.extensions.set_mmio_word_read {
+            crate::check(&cpu.api, unsafe { set(cpu.raw, address, read, data) })?;
+        }
+        Ok(())
+    }
+
+    /// Upper bound on entered instructions during a memory callback, including
+    /// the entire admitted block. Reading this bound does not need the guest PC.
+    pub fn admitted_instructions(&self) -> Option<u64> {
+        let e = &self.execution;
+        if !e.active.get() {
+            return None;
+        }
+        let delta = e.synced.get().checked_sub(e.accounting().counters().0)?;
+        e.count.get().checked_add(u64::try_from(delta).ok()?)
+    }
+
     /// Drains the entry trace, oldest first. `Err` when the accounting ring
     /// could not explain a settlement since the trace began.
     pub fn take_entries(&self) -> Result<Vec<u64>, String> {

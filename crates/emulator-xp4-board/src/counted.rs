@@ -83,6 +83,48 @@ pub(super) fn unsupported(boot_rom: bool, pmu: bool, frozen_nor: bool) -> Option
     .find_map(|(present, name)| present.then_some(name))
 }
 
+pub(super) const SENSOR_BUSY_WORD: u64 = 0xfff6_c204;
+
+/// Answer the sensor's busy word while the admitted block cannot advance its
+/// state. All instruction and clock accounting stays with the existing block
+/// budget. Reads at a deadline go through the ordinary device boundary.
+pub(super) unsafe extern "C" fn sensor_busy_word(
+    data: *mut c_void,
+    address: u64,
+    value: *mut u32,
+) -> bool {
+    let hook = unsafe { &*data.cast::<Hook>() };
+    let c = unsafe { &*hook.cluster };
+    let state = unsafe { &*c.state.get() };
+    let read = || {
+        if state.counted_core != Some(hook.core)
+            || state.failure.is_some()
+            || state.cache_dirty
+            || state.gic.next_irq(hook.core).is_some()
+            || state.waiting.iter().enumerate().any(|(core, &waiting)| {
+                core != hook.core && waiting != 0 && state.gic.next_irq(core).is_some()
+            })
+        {
+            return None;
+        }
+        let admitted = c.cpus[hook.core].counted()?.admitted_instructions()?;
+        let unaccounted = admitted.checked_sub(state.accounted)?;
+        let (ticks, _) = c
+            .instruction_rate
+            .get()
+            .advance_phase(state.tick_phase, unaccounted)
+            .ok()?;
+        let latest_tick = state.ticks.checked_add(u64::try_from(ticks).ok()?)?;
+        state.devices.as_ref()?.sensor_busy_word(address, latest_tick)
+    };
+    if let Some(word) = read() {
+        unsafe { *value = word };
+        true
+    } else {
+        false
+    }
+}
+
 /// The error of an observer that needs every instruction.
 pub(super) const NEEDS_EXACT: &str =
     "This needs the per-instruction hook: run without FUJIMOD_XP4_COUNTED";

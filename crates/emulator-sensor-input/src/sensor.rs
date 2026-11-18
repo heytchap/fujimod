@@ -231,6 +231,19 @@ impl Command {
         self.retain_unmodeled = true;
         self
     }
+    /// The command busy word can be read without advancing the model when
+    /// neither the command nor any trigger channel can have expired yet.
+    pub fn poll_busy_word(&self, address: u64, latest_tick: u64) -> Option<u32> {
+        if address.checked_sub(self.base) != Some(0x204)
+            || self
+                .next_deadline(latest_tick)
+                .is_some_and(|at| at <= latest_tick)
+        {
+            return None;
+        }
+        Some(self.reg(0x204))
+    }
+
     fn reg(&self, o: u64) -> u32 {
         self.state.registers.get(&o).copied().unwrap_or(0)
     }
@@ -656,6 +669,10 @@ mod tests {
         command.write(&mut cx, 0xfff6c188, 4, 1);
         assert!(cx.refusal().is_none());
         assert_eq!(command.read(&mut cx, 0xfff6c204, 4), 1);
+        let deadline = command.next_deadline(cx.now()).unwrap();
+        assert_eq!(command.poll_busy_word(0xfff6c204, deadline - 1), Some(1));
+        assert_eq!(command.poll_busy_word(0xfff6c204, deadline), None);
+        assert_eq!(command.poll_busy_word(0xfff6c208, deadline - 1), None);
         command.write(&mut cx, 0xfff6c210, 4, 0x2000);
         assert!(cx.refusal().is_some());
     }

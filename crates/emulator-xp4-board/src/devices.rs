@@ -1831,6 +1831,14 @@ impl Devices {
         }
         owner
     }
+    pub(super) fn sensor_busy_word(&self, address: u64, latest_tick: u64) -> Option<u32> {
+        use fujimod_emulator_sensor_input::sensor::Command;
+        let model = self.models[self.owner(address, 4)?].as_deref()?;
+        (model as &dyn std::any::Any)
+            .downcast_ref::<Command>()?
+            .poll_busy_word(address, latest_tick)
+    }
+
     pub fn owner_name(&self, address: u64, size: u32) -> Option<&'static str> {
         self.models[self.owner(address, size)?].as_ref().map(|m| m.name())
     }

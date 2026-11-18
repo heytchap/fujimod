@@ -137,6 +137,61 @@ fn mmio_entries_and_tightened_deadlines_are_exact() {
         );
     }
 }
+#[cfg(not(target_os = "emscripten"))]
+#[test]
+fn mmio_word_read_keeps_the_block_accounted() {
+    unsafe extern "C" fn word(data: *mut c_void, _: u64, value: *mut u32) -> bool {
+        let &(cpu, deadline) = unsafe { &*data.cast::<(&Core, u64)>() };
+        if cpu.admitted_instructions().is_none_or(|entered| entered >= deadline) {
+            return false;
+        }
+        unsafe { *value = 42 };
+        true
+    }
+
+    for deadline in [0u64, 5] {
+        let cpu = cpu();
+        // add x2, x2, #1; ldr w0, [x1]; add x2, x2, #1 (three times); b .
+        code(
+            &cpu,
+            &[0x91000442, 0xb9400020, 0x91000442, 0x91000442, 0x91000442, 0x14000000],
+        );
+        cpu.write_register(Register::X(1), &0x8000u64.to_le_bytes())
+            .unwrap();
+        let mut device = Device {
+            cpu: &cpu,
+            reads: vec![],
+            writes: vec![],
+            tighten: false,
+        };
+        let context = (&cpu, deadline);
+        unsafe {
+            cpu.map_mmio(
+                0x8000,
+                0x1000,
+                Mmio {
+                    read,
+                    write,
+                    data: (&mut device as *mut Device<'_>).cast(),
+                },
+            )
+            .unwrap();
+            cpu.set_mmio_word_read(
+                0x8000,
+                word,
+                (&context as *const (&Core, u64)).cast_mut().cast(),
+            )
+            .unwrap();
+        }
+        run(&cpu, 0x1000, 4);
+        assert_eq!(cpu.instruction_progress(), Some(4));
+        assert_eq!(value(&cpu, Register::X(0)), 42);
+        assert_eq!(value(&cpu, Register::X(2)), 3);
+        assert_eq!(value(&cpu, Register::Pc), 0x1010);
+        assert_eq!(device.reads, if deadline == 0 { vec![2] } else { vec![] });
+    }
+}
+
 struct HighAddressDevice {
     reads: Vec<(u64, u32)>,
 }

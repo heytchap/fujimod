@@ -2421,6 +2421,20 @@ impl Session {
                     }?;
                 }
             }
+            if let Some(cpu) = inner.cpus[core].counted()
+                && !perfstat::enabled()
+                && std::env::var_os("FUJIMOD_XP4_STILLFAST").is_none_or(|v| v != "0")
+            {
+                // Counted sessions allow no read observers in device space
+                // other than the marker installed above.
+                unsafe {
+                    cpu.set_mmio_word_read(
+                        counted::SENSOR_BUSY_WORD,
+                        counted::sensor_busy_word,
+                        data,
+                    )?;
+                }
+            }
             let security = initial_security.get(core);
             if let Some(initial) = security {
                 initial.apply(std::borrow::Borrow::borrow(&inner.cpus[core]))?;
