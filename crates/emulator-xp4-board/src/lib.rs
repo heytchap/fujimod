@@ -5,6 +5,7 @@ mod client;
 mod checkpoint;
 mod counted;
 mod handoff;
+mod exactloops;
 mod definition;
 mod flashlog;
 mod initial_security;

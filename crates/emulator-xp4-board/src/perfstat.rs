@@ -10,6 +10,7 @@ pub(super) static RANGED_FLUSHES: AtomicU64 = AtomicU64::new(0);
 pub(super) static RANGED_BYTES: AtomicU64 = AtomicU64::new(0);
 pub(super) static ENGINE_RUNS: AtomicU64 = AtomicU64::new(0);
 pub(super) static IDLE_SKIPS: AtomicU64 = AtomicU64::new(0);
+pub(super) static EXACT_LOOP_SLICES: AtomicU64 = AtomicU64::new(0);
 pub(super) static FLUSH_FULL_FLAG: AtomicU64 = AtomicU64::new(0);
 pub(super) static FLUSH_BYTES: AtomicU64 = AtomicU64::new(0);
 pub(super) static FLUSH_REFUSED: AtomicU64 = AtomicU64::new(0);
@@ -47,7 +48,7 @@ pub(super) fn enabled() -> bool {
 }
 pub(super) fn line() -> String {
     format!(
-        "scans={} accesses={} full_flushes={} ranged_flushes={} ranged_bytes={} engine_runs={} idle_skips={}",
+        "scans={} accesses={} full_flushes={} ranged_flushes={} ranged_bytes={} engine_runs={} idle_skips={} exact_loop_slices={}",
         DEVICE_SCANS.load(Relaxed),
         DEVICE_ACCESSES.load(Relaxed),
         FULL_FLUSHES.load(Relaxed),
@@ -55,6 +56,7 @@ pub(super) fn line() -> String {
         RANGED_BYTES.load(Relaxed),
         ENGINE_RUNS.load(Relaxed),
         IDLE_SKIPS.load(Relaxed),
+        EXACT_LOOP_SLICES.load(Relaxed),
     ) + &format!(
         " flush_reasons(full_flag={} bytes={} refused={} empty={}) fired={:?}",
         FLUSH_FULL_FLAG.load(Relaxed),
