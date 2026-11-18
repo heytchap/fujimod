@@ -138,6 +138,16 @@ impl Core {
             owner_aborts: Cell::new(false),
             trace: RefCell::new(None),
         });
+        // Exits are tested at block entry only, not after every guest load and
+        // store. Every exit this processor requests during a run comes from a
+        // hook: the block hook (whose slow path keeps the full check, for
+        // stops and block retries) or an instruction hook (checked right after
+        // it). A device access is the last instruction of its block (the
+        // translation filter restarts it there), so an owner's request from
+        // its callback still takes effect before the next instruction, now
+        // with the access instruction complete.
+        e.cpu.set_block_exits(true)?;
+        e.cpu.set_block_hook_exit_check(true)?;
         let owner: Rc<dyn CodeOwner> = e.clone();
         e.id.set(e.memory.register(Rc::downgrade(&owner)));
         let data = Rc::as_ptr(&e).cast_mut().cast();

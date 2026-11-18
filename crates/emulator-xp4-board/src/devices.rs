@@ -64,6 +64,26 @@ pub struct Devices {
     carved: Vec<(u64, u64)>,
     /// Epoch of the serial-flash array and its controller's read state, when this board has them.
     nor_epoch: Option<Arc<std::sync::atomic::AtomicU64>>,
+    /// Recent `owner` results (host lookup cache, never checkpointed).
+    owners: std::cell::RefCell<OwnerCache>,
+}
+/// Direct-mapped `owner` results by access address and width. `owner` is a
+/// function of the windows alone, and windows are only ever appended, so the
+/// cache is valid while their count is unchanged and is emptied otherwise.
+/// Device polling repeats a few registers millions of times, and the linear
+/// window search ran twice per access.
+struct OwnerCache {
+    windows: usize,
+    // (address, width, owner + 1 or 0); width 0 marks an empty slot.
+    slots: Box<[(u64, u32, u32); 256]>,
+}
+impl Default for OwnerCache {
+    fn default() -> Self {
+        Self {
+            windows: 0,
+            slots: Box::new([(0, 0, 0); 256]),
+        }
+    }
 }
 struct PhysicalHost<'a> {
     cluster: &'a Cluster,
@@ -984,6 +1004,7 @@ impl Devices {
             outputs: BTreeMap::new(),
             carved: Vec::new(),
             nor_epoch: None,
+            owners: Default::default(),
         }
     }
     pub fn io_groups(&mut self, base: u64) -> Result<(), String> {
@@ -1141,6 +1162,7 @@ impl Devices {
             ],
             carved: Vec::new(),
             nor_epoch: Some(port.lock().unwrap().epoch()),
+            owners: Default::default(),
         };
         if let Some(pad) = pad {
             if devices.windows.iter().any(|&(lo, hi, _)| pad < hi && lo < pad + 4) {
@@ -1788,10 +1810,26 @@ impl Devices {
         Ok(())
     }
     fn owner(&self, address: u64, size: u32) -> Option<usize> {
-        self.windows
+        let mut cache = self.owners.borrow_mut();
+        if cache.windows != self.windows.len() {
+            *cache = OwnerCache {
+                windows: self.windows.len(),
+                ..Default::default()
+            };
+        }
+        let slot = &mut cache.slots[((address >> 2) ^ (address >> 10)) as usize & 255];
+        if size != 0 && slot.0 == address && slot.1 == size {
+            return slot.2.checked_sub(1).map(|id| id as usize);
+        }
+        let owner = self
+            .windows
             .iter()
             .find(|&&(lo, hi, _)| lo <= address && address + u64::from(size) <= hi)
-            .map(|x| x.2)
+            .map(|x| x.2);
+        if let Some(id) = owner.map_or(Some(0), |id| u32::try_from(id + 1).ok()) {
+            *slot = (address, size, id);
+        }
+        owner
     }
     pub fn owner_name(&self, address: u64, size: u32) -> Option<&'static str> {
         self.models[self.owner(address, size)?].as_ref().map(|m| m.name())
@@ -1855,10 +1893,15 @@ impl Devices {
         true
     }
     /// After an access at `address`: the earliest of the owning model's
-    /// deadline and the first scheduled event, or None when there is no owner
-    /// (callers then rescan everything).
+    /// deadline and the first scheduled event. Without an owner (the GIC, the
+    /// private timer, discovery) any model may matter, so it is the earliest
+    /// deadline of all: what a rescan at `now` would find, since `due()` does
+    /// nothing before that tick. A counted run then continues past the access
+    /// instead of exiting for a scan with nothing to do.
     pub fn access_deadline(&self, address: u64, size: u32, now: u64) -> Option<u64> {
-        let id = self.owner(address, size)?;
+        let Some(id) = self.owner(address, size) else {
+            return Some(self.next_deadline(now).unwrap_or(u64::MAX));
+        };
         let model = self.models[id].as_ref()?.next_deadline(now);
         let event = self.events.iter().next().map(|e| e.0);
         Some(model.into_iter().chain(event).min().unwrap_or(u64::MAX))

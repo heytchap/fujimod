@@ -187,6 +187,17 @@ impl Core {
             .ok_or("CPU backend has no block-entry exit control")?;
         check(&self.api, unsafe { set(self.raw, enabled) })
     }
+    /// With block-entry exits, a block hook that ran is still followed by the
+    /// full exit check, so its stops and block retries act before the block.
+    pub(crate) fn set_block_hook_exit_check(&self, enabled: bool) -> Result<(), String> {
+        self.check_tlbi_mutation()?;
+        let set = self
+            .api
+            .extensions
+            .set_block_hook_exit_check
+            .ok_or("CPU backend has no block-hook exit check control")?;
+        check(&self.api, unsafe { set(self.raw, enabled) })
+    }
     pub(crate) fn set_instruction_counter(&self, enabled: bool) -> Result<(), String> {
         self.check_tlbi_mutation()?;
         let set = self

@@ -83,6 +83,8 @@ pub struct Extensions {
     pub set_parallel_cpus: Option<unsafe extern "C" fn(Engine, bool) -> Error>,
     /// Test exit requests inline at block entry and after memory accesses.
     pub set_block_exits: Option<unsafe extern "C" fn(Engine, bool) -> Error>,
+    /// With block-entry exits: the full exit check follows a block hook that ran.
+    pub set_block_hook_exit_check: Option<unsafe extern "C" fn(Engine, bool) -> Error>,
     pub set_instruction_counter: Option<unsafe extern "C" fn(Engine, bool) -> Error>,
     pub reset_instruction_counter: Option<unsafe extern "C" fn(Engine) -> Error>,
     pub instruction_counter: Option<unsafe extern "C" fn(Engine) -> u64>,
@@ -132,6 +134,10 @@ impl Extensions {
             (
                 self.set_block_exits.is_some(),
                 "uc_embedder_set_block_exits",
+            ),
+            (
+                self.set_block_hook_exit_check.is_some(),
+                "uc_embedder_set_block_hook_exit_check",
             ),
             (
                 self.set_instruction_counter.is_some()
@@ -267,6 +273,7 @@ mod linked {
         fn uc_embedder_request_restart(engine: Engine) -> Error;
         fn uc_embedder_set_parallel_cpus(engine: Engine, enabled: bool) -> Error;
         fn uc_embedder_set_block_exits(engine: Engine, enabled: bool) -> Error;
+        fn uc_embedder_set_block_hook_exit_check(engine: Engine, enabled: bool) -> Error;
         fn uc_embedder_set_instruction_counter(engine: Engine, enabled: bool) -> Error;
         fn uc_embedder_reset_instruction_counter(engine: Engine) -> Error;
         fn uc_embedder_instruction_counter(engine: Engine) -> u64;
@@ -291,6 +298,7 @@ mod linked {
             request_restart: Some(uc_embedder_request_restart),
             set_parallel_cpus: Some(uc_embedder_set_parallel_cpus),
             set_block_exits: Some(uc_embedder_set_block_exits),
+            set_block_hook_exit_check: Some(uc_embedder_set_block_hook_exit_check),
             set_instruction_counter: Some(uc_embedder_set_instruction_counter),
             reset_instruction_counter: Some(uc_embedder_reset_instruction_counter),
             instruction_counter: Some(uc_embedder_instruction_counter),
