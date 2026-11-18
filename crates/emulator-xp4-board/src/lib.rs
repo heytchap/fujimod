@@ -4,6 +4,7 @@ mod abort;
 mod client;
 mod counted;
 mod definition;
+mod flashlog;
 mod initial_security;
 mod perfstat;
 pub mod maintenance;
@@ -567,6 +568,11 @@ impl Cluster {
                 .map_err(|e| format!("Map execute-in-place page {page:#x}: {e}"))?;
         }
         let state = unsafe { &mut *self.state.get() };
+        if flashlog::enabled() {
+            let pc = self.reg(core, arm::PC).unwrap_or(0);
+            let lr = self.reg(core, Register::Arm32(arm::Register::R(14))).unwrap_or(0);
+            flashlog::execute_page(core, state.per_core[core], state.instructions, pc, lr, page);
+        }
         state.xip.insert(page, XipPage { data, epoch });
         Ok(())
     }
@@ -1176,8 +1182,14 @@ fn access(offset: u64, size: u32, write: bool, value: u64, data: *mut c_void) ->
         c.fail(hook.core, error);
         return 0;
     }
+    let logging = flashlog::enabled() && flashlog::covers(address);
     let result = (|| -> Result<u64, String> {
         let pc = c.reg(hook.core, arm::PC)?;
+        if logging && write {
+            let state = unsafe { &*c.state.get() };
+            let lr = c.reg(hook.core, Register::Arm32(arm::Register::R(14))).unwrap_or(0);
+            flashlog::record(hook.core, state.per_core[hook.core], state.instructions, pc, lr, address, size, true, value);
+        }
         if let Some(guard) = unsafe { &mut (*c.state.get()).driver_guard } {
             guard.mmio_access(hook.core, address, size, write)?;
         }
@@ -1261,6 +1273,15 @@ fn access(offset: u64, size: u32, write: bool, value: u64, data: *mut c_void) ->
         }
         Ok(response)
     });
+    if logging
+        && !write
+        && let Ok(response) = &result
+    {
+        let state = unsafe { &*c.state.get() };
+        let pc = c.reg(hook.core, arm::PC).unwrap_or(0);
+        let lr = c.reg(hook.core, Register::Arm32(arm::Register::R(14))).unwrap_or(0);
+        flashlog::record(hook.core, state.per_core[hook.core], state.instructions, pc, lr, address, size, false, *response);
+    }
     match result {
         Ok(response) => response,
         Err(error) => {
