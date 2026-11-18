@@ -251,16 +251,27 @@ fn byte(v: i32) -> u8 {
 /// Declared, not read: the black and white levels ([`crate::imaging::BLACK`],
 /// [`crate::imaging::WHITE`]), no white balance, the points joined linearly,
 /// a curve's output taken as its top 8 bits and the chroma offset 128. The
-/// pages' other units (brightness gain, chroma modes and matrix, luma bands,
-/// channel gains, 3D lookup table) are not applied.
+/// pages' other units (brightness gain, chroma modes, luma bands, channel
+/// gains, 3D lookup table) are not applied.
+///
+/// The chroma matrix (YCbCr page +0x238 / +0x23c, X-E4 2.01) is applied when
+/// programmed: a 2x2 Q10 matrix on (Cb, Cr) after the YCbCr matrix, +0x238 =
+/// Cb from Cb (bits 12..0) and from Cr (bits 28..16), +0x23c = Cr from Cr
+/// (bits 12..0) and from Cb (bits 28..16). Basis: the X-E4 COLOR setting
+/// scales exactly these four halves (COLOR 0 -> +4: 1109, -31, 1454, 111 ->
+/// 1334, -38, 1749, 133, all x1.20) and no other color word; which half is
+/// which row is declared from diagonal dominance, not decoded. Both words
+/// zero (not programmed, as in the X-T3 tests) is the identity.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FirmwareColor {
     matrix: [[i32; 3]; 3],
     /// One 14-bit input to byte lookup per output channel.
     curves: [Vec<u8>; 3],
     ycbcr: [[i32; 3]; 3],
+    chroma: Option<[[i32; 2]; 2]>,
 }
 
+const CHROMA_MATRIX: u64 = 0x238;
 const TONE_MATRIX: u64 = 0x204;
 const TONE_WIDTHS: u64 = 0x21c;
 const TONE_CURVES: [u64; 3] = [0x224, 0x264, 0x2a4];
@@ -316,10 +327,15 @@ impl FirmwareColor {
                 .map(|v| (joined(&points, &widths, v * domain) >> 6).clamp(0, 255) as u8)
                 .collect()
         });
+        let (cb, cr) = (c(CHROMA_MATRIX), c(CHROMA_MATRIX + 4));
+        let chroma = (cb != 0 || cr != 0).then(|| {
+            [[signed13(cb), signed13(cb >> 16)], [signed13(cr >> 16), signed13(cr)]]
+        });
         Ok(Self {
             matrix,
             curves,
             ycbcr,
+            chroma,
         })
     }
     /// Y, Cb, Cr of a 14-bit linear (R, G, B) level: the matrix, each
@@ -332,11 +348,18 @@ impl FirmwareColor {
         });
         let rgb: [i32; 3] =
             std::array::from_fn(|c| i32::from(self.curves[c][toned[c].clamp(0, 16383) as usize]));
-        std::array::from_fn(|row| {
+        let yc: [i32; 3] = std::array::from_fn(|row| {
             let m = self.ycbcr[row];
-            let v = (m[0] * rgb[0] + m[1] * rgb[1] + m[2] * rgb[2] + 512) >> 10;
-            if row == 0 { v } else { v + 128 }
-        })
+            (m[0] * rgb[0] + m[1] * rgb[1] + m[2] * rgb[2] + 512) >> 10
+        });
+        let (cb, cr) = match self.chroma {
+            Some(m) => (
+                (m[0][0] * yc[1] + m[0][1] * yc[2] + 512) >> 10,
+                (m[1][0] * yc[1] + m[1][1] * yc[2] + 512) >> 10,
+            ),
+            None => (yc[1], yc[2]),
+        };
+        [yc[0], cb + 128, cr + 128]
     }
 }
 
