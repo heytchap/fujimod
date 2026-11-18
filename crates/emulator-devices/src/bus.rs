@@ -392,6 +392,14 @@ pub trait Device: Send + std::any::Any {
     fn fast_reads(&self, _window_base: u64, _window_size: u64) -> Vec<FastReadWord> {
         Vec::new()
     }
+    /// Exact poll fast-forward: `Some((value, until))` when a `size`-byte read
+    /// of `address` at every tick in `[now, until)` would return `value` and
+    /// change no modeled state (no settle, no cursor, no event), so a board may
+    /// account repeated reads without calling `read`. Observational; the
+    /// default never allows it.
+    fn stable_read(&self, _address: u64, _size: u8, _now: u64) -> Option<(u64, u64)> {
+        None
+    }
     /// Full typed mutable state, including pending operations and owned input
     /// parts. Unsupported models refuse; diagnostic `save()` is not a fallback.
     fn checkpoint(&self) -> Result<crate::checkpoint::Checkpoint, String> {

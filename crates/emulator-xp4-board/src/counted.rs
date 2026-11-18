@@ -121,7 +121,7 @@ fn exclusive_word(word: u32) -> bool {
 impl Cluster {
     /// Accounts `n` entered instructions of `core` exactly as `n` single
     /// steps of the per-instruction hook do.
-    fn advance(&self, core: usize, n: u64) -> Result<(), String> {
+    pub(super) fn advance(&self, core: usize, n: u64) -> Result<(), String> {
         if n == 0 {
             return Ok(());
         }
@@ -140,7 +140,7 @@ impl Cluster {
     /// Instructions `core` may still enter before `due()` has work: the one
     /// whose accounting reaches the device scan tick or the next interval
     /// expiry ends the run, so `due()` runs before the following instruction.
-    fn room(&self) -> Result<u64, String> {
+    pub(super) fn room(&self) -> Result<u64, String> {
         let state = unsafe { &*self.state.get() };
         let now = state.ticks;
         let device = (state.devices.is_some() && state.device_scan_at != u64::MAX)
@@ -187,10 +187,12 @@ impl Cluster {
             || state.cache_dirty
             || wakes
             || (pending && self.reg(core, arm::CPSR)? & 0x80 == 0);
+        // A poll candidate also ends the run here, to verify it (`pollskip.rs`).
+        let poll = !stop && self.poll_after_access(core)?;
         let cpu = &self.cpus[core];
         cpu.set_interrupt(Interrupt::Irq, pending)?;
-        let progress = state.accounted;
-        let room = if stop { 0 } else { self.room()? };
+        let progress = unsafe { (*self.state.get()).accounted };
+        let room = if stop || poll { 0 } else { self.room()? };
         cpu.tighten_instruction_limit(progress.saturating_add(room))
     }
     /// Installs a single-address counted observer at each address `core`
@@ -289,7 +291,7 @@ impl Cluster {
         Ok(false)
     }
     /// The hook's per-core trace entry.
-    fn record(&self, core: usize, address: u32, word: u32) {
+    pub(super) fn record(&self, core: usize, address: u32, word: u32) {
         let trace = unsafe { &mut (&mut (*self.state.get()).recent)[core] };
         if trace.len() == 32 {
             trace.pop_front();
@@ -315,6 +317,7 @@ impl Cluster {
     pub(super) fn run_counted(&self, core: usize, budget: usize) -> Result<(), String> {
         let mut remaining = budget as u64;
         let mut exit_word: Option<u32> = None;
+        self.poll_reset(core, remaining);
         loop {
             // The hook's instruction budget stops before the next entry, so
             // no boundary work happens once the slice is spent.
@@ -336,7 +339,10 @@ impl Cluster {
             self.observe_addresses(core, &requests)?;
             // A deadline `due()` left due still runs one instruction before
             // the next `due()`, as with the hook.
-            let room = self.room()?.max(1);
+            // A proven poll may advance this core here; a candidate caps the
+            // next run at one period to verify it.
+            let cap = self.poll_boundary(core, &mut remaining)?.unwrap_or(u64::MAX);
+            let room = self.room()?.max(1).min(cap);
             let cpu = &self.cpus[core];
             let pending = unsafe { (*self.state.get()).gic.next_irq(core).is_some() };
             cpu.set_interrupt(Interrupt::Irq, pending)?;

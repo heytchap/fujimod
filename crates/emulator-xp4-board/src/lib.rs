@@ -10,6 +10,8 @@ mod definition;
 mod flashlog;
 mod initial_security;
 mod perfstat;
+mod pollsim;
+mod pollskip;
 pub mod maintenance;
 pub mod memory;
 pub use definition::{Definition, GicCpuInitial, GicInitial, NorImmutablePrefix};
@@ -136,6 +138,8 @@ struct RunState {
     remap_pending: bool,
     remap_ready: bool,
     driver_guard: Option<driver_guard::Guard>,
+    // Exact poll fast-forward (`pollskip.rs`), counted runs only.
+    poll: pollskip::Polls,
 }
 
 struct Cluster {
@@ -2317,6 +2321,7 @@ impl Session {
                 remap_pending: false,
                 remap_ready: false,
                 driver_guard: None,
+                poll: pollskip::Polls::new(cores, counted),
             }),
         });
         for core in 0..cores {

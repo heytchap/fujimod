@@ -29,6 +29,9 @@ impl<T: Device> Device for Connected<T> {
     fn pollable(&self, address: u64, size: u8) -> bool {
         self.0.lock().unwrap().pollable(address, size)
     }
+    fn stable_read(&self, address: u64, size: u8, now: u64) -> Option<(u64, u64)> {
+        self.0.lock().unwrap().stable_read(address, size, now)
+    }
     fn set_scene(&mut self, scene: &serde_json::Value) -> Result<bool, String> {
         self.0.lock().unwrap().set_scene(scene)
     }
@@ -1968,6 +1971,18 @@ impl Devices {
         let event = self.events.iter().next().map(|e| e.0);
         Some(model.into_iter().chain(event).min().unwrap_or(u64::MAX))
     }
+    /// `Some((value, until))` when a read at `address` would return `value`
+    /// with no effect at every tick in `[now, until)`: the owning model's own
+    /// statement, bounded by its deadline and the first scheduled event.
+    pub fn stable_read(&self, address: u64, size: u32, now: u64) -> Option<(u64, u64)> {
+        let id = self.owner(address, size)?;
+        let model = self.models[id].as_ref()?;
+        let (value, until) = model.stable_read(address, u8::try_from(size).ok()?, now)?;
+        let event = self.events.iter().next().map_or(u64::MAX, |e| e.0);
+        let deadline = model.next_deadline(now).unwrap_or(u64::MAX);
+        let until = until.min(event).min(deadline);
+        (until > now).then_some((value, until))
+    }
     pub fn next_deadline(&self, now: u64) -> Option<u64> {
         self.events
             .iter()
@@ -2106,6 +2121,7 @@ impl Cluster {
                 Some(at) => state.device_scan_at.min(at),
                 None => 0,
             };
+            state.poll.accessed(core, address, size, write, &result);
         }
         result
     }

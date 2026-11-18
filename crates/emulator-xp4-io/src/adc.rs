@@ -196,6 +196,24 @@ impl Device for Adc {
     fn next_deadline(&self, _: u64) -> Option<u64> {
         self.state.deadline
     }
+    /// `read` settles `advance` first, a no-op before the conversion deadline.
+    fn stable_read(&self, address: u64, size: u8, now: u64) -> Option<(u64, u64)> {
+        let offset = address.wrapping_sub(BASE);
+        if size != 4 || offset & 3 != 0 {
+            return None;
+        }
+        let value = match offset {
+            0 => self.state.control,
+            4 => self.state.divider,
+            8 => self.state.gate,
+            0xc => self.state.status,
+            0x10..=0x3c => u32::from(self.state.samples[(offset as usize - 0x10) / 4]),
+            0x40 => self.state.trim,
+            _ => return None,
+        };
+        let until = self.state.deadline.unwrap_or(u64::MAX);
+        (until > now).then_some((u64::from(value), until))
+    }
     fn save(&self) -> Value {
         serde_json::json!({"inputs":self.inputs,"sample_ticks":self.sample_ticks,"adc":self.state})
     }

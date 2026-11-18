@@ -157,6 +157,20 @@ impl Device for Requests {
     fn next_deadline(&self, _: u64) -> Option<u64> {
         self.earliest
     }
+    /// Request, command and gate words change only by a write or at a
+    /// request's completion event.
+    fn stable_read(&self, address: u64, size: u8, now: u64) -> Option<(u64, u64)> {
+        if size != 4 {
+            return None;
+        }
+        let value = match self.words.get(&address) {
+            Some(word) => word.value,
+            None if self.in_block(address) => self.registers.get(&address).copied().unwrap_or(0),
+            None => return None,
+        };
+        let until = self.earliest.unwrap_or(u64::MAX);
+        (until > now).then_some((u64::from(value), until))
+    }
     fn event(&mut self, cx: &mut Cx<'_>, token: u64) {
         for (&address, word) in &mut self.words {
             if let Some((at, generation)) = word.due

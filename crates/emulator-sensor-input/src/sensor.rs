@@ -404,6 +404,19 @@ impl Device for Command {
             self.advance(cx);
         }
     }
+    fn stable_read(&self, address: u64, size: u8, now: u64) -> Option<(u64, u64)> {
+        let o = address.wrapping_sub(self.base);
+        if size != 4
+            || o & 3 != 0
+            || !matches!(o, 0x180..=0x1b0 | 0x200 | 0x204 | 0x208 | 0x20c | 0x210 | 0x214 | 0x218 | 0x21c)
+        {
+            return None;
+        }
+        // `read` settles `advance` first, a no-op before the command deadline
+        // and every channel expiry; then it returns the stored word.
+        let until = self.next_deadline(now).unwrap_or(u64::MAX);
+        (until > now).then(|| (u64::from(self.reg(o)), until))
+    }
     fn next_deadline(&self, _: u64) -> Option<u64> {
         self.state
             .deadline
