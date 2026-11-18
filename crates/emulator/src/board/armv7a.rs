@@ -59,6 +59,10 @@ impl Profile {
         self.counter
             .wrapping_add((cycles / if self.pmcr & 8 != 0 { 64 } else { 1 }) as u32)
     }
+    /// PMCCNTR as a read at guest tick `now` returns it (no state change).
+    pub fn counter_at(&self, now: u64) -> u32 {
+        self.cycles(now)
+    }
     pub fn before(&mut self, cpu: &dyn Cpu, pc: u64, now: u64) -> Result<Entry, String> {
         let cpsr = scalar(cpu, arm::CPSR)? as u32;
         if cpsr & 0x20 != 0 {

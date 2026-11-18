@@ -129,10 +129,14 @@ impl Session {
                 .unwrap_or(runnable[0]);
             self.next_core.set((core + 1) % self.inner.cpus.len());
             self.inner.set_runnable(runnable.len())?;
-            self.run(
-                core,
-                quantum.min(usize::try_from(remaining).unwrap_or(usize::MAX)),
-            )?;
+            if runnable.len() == 1 && self.exact_rom_loops(core, quantum, target, until)? {
+                continue;
+            }
+            let budget = quantum.min(usize::try_from(remaining).unwrap_or(usize::MAX));
+            if self.exact_poll_slice(core, budget)? {
+                continue;
+            }
+            self.run(core, budget)?;
         }
     }
 }

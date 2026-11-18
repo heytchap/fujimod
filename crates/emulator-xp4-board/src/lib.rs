@@ -4,6 +4,7 @@ mod abort;
 mod client;
 mod counted;
 mod handoff;
+mod exactloops;
 mod definition;
 mod initial_security;
 mod perfstat;
