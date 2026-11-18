@@ -98,12 +98,12 @@ impl Session {
         let target = unsafe { (*self.inner.state.get()).instructions }
             .checked_add(limit)
             .ok_or_else(|| "Instruction budget overflows".to_owned())?;
-        let result = self.run_slices(target, quantum);
+        let result = self.run_slices(target, quantum, until);
         // Direct single-core runs outside the scheduler keep the base rate.
         self.inner.set_runnable(1)?;
         result
     }
-    fn run_slices(&self, target: u64, quantum: usize) -> Result<(), String> {
+    fn run_slices(&self, target: u64, quantum: usize, until: Option<u64>) -> Result<(), String> {
         loop {
             self.inner.healthy()?;
             let state = unsafe { &*self.inner.state.get() };
@@ -112,7 +112,7 @@ impl Session {
             }
             let mut remaining = target - state.instructions;
             if let Some(until) = until {
-                remaining = remaining.min(self.inner.instruction_rate.budget(state.ticks, state.tick_phase, until)?);
+                remaining = remaining.min(self.inner.instruction_rate.get().budget(state.ticks, state.tick_phase, until)?);
             }
             let runnable: Vec<_> = state
                 .waiting

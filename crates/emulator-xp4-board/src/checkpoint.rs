@@ -78,7 +78,7 @@ impl Header {
         {
             return Err("XP4 snapshot execution wiring or state differs".into());
         }
-        board.inner.instruction_rate.budget(0, self.tick_phase, 1)?;
+        board.inner.instruction_rate.get().budget(0, self.tick_phase, 1)?;
         live.gic.validate_state(&self.gic)
     }
 
