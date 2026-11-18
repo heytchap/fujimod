@@ -1285,6 +1285,12 @@ pub struct HardwareReset {
     /// is untimed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub serial_flash_timing: Option<serde_json::Value>,
+    /// Declared movie audio channels of the XP4 storage DMA (emulator
+    /// `storage::AudioPacing`: channels, bytes and ticks per second,
+    /// irq_at_end, optional test microphone); absent, every channel keeps the
+    /// plain timing and refusals.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dma_audio: Option<serde_json::Value>,
     /// Declared serial ports with nothing attached: every byte received
     /// reads 0xff.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

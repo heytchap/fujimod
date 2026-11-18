@@ -48,6 +48,9 @@
           ],
           "description": "Declared command dials on countdown timer channels."
         },
+        "dma_audio": {
+          "description": "Declared movie audio channels of the XP4 storage DMA (emulator\n`storage::AudioPacing`: channels, bytes and ticks per second,\nirq_at_end, optional test microphone); absent, every channel keeps the\nplain timing and refusals."
+        },
         "dram_refresh": {
           "anyOf": [
             {
@@ -282,7 +285,7 @@
           "description": "Declared serial flash."
         },
         "serial_flash_timing": {
-          "description": "Declared serial-flash bus timing (XP4 `storage::NorTiming`); absent is untimed."
+          "description": "Declared serial-flash bus timing (XP4 `storage::NorTiming`); absent\nis untimed."
         },
         "shutter": {
           "anyOf": [
@@ -2430,7 +2433,7 @@
           "type": "boolean"
         },
         "latency": {
-          "description": "Declared card timing (`sdhci::latency::Spec`: a preset and seed, or a full model); absent is untimed."
+          "description": "Declared card timing (`sdhci::latency::Spec`: a preset and seed, or\na full model); absent is untimed."
         },
         "rca": {
           "description": "Relative card address the card publishes.",

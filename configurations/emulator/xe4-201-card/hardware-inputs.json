@@ -398,6 +398,16 @@
       "rom_sck_hz": 3375000,
       "cs_gap_sck": 8,
       "dma_bytes_per_second": 50000000
+    },
+    "dma_audio": {
+      "channels": [
+        4,
+        8
+      ],
+      "bytes_per_second": 384000,
+      "ticks_per_second": 54000000,
+      "irq_at_end": true,
+      "basis": "Movie sound through the XP4 storage DMA (emulator storage::AudioPacing, upstream d1d7222e for X-T3 5.11). X-E4 2.01 (emulator observation, lane xp4-movie 2026-11-18) uses the X-T3 roles. Channel 4 records from serial audio port 0's receive FIFO 0xfff4f000 through a self-linked descriptor (+0x24): in MOVIE standby 5 760-byte blocks (+0x10 = 5759: 720 frames of 8 bytes at 48 kHz = 384 000 bytes/s, +0x1c/+0x20 = 0x20f04/0x20f00), 960-byte blocks once a recording starts. Channel 8 sends 5 760-byte blocks from RAM to port 1's transmit FIFO 0xfff78004 while recording (428 blocks in the first seconds). Channel 7 (X-T3: movie playback to 0xfff4f004) is not declared until an X-E4 run shows it. Nothing is attached to the ports: receive blocks deliver silence at the declared rate and transmit blocks leave the chip. The camera's codec and microphone are not modelled."
     }
   }
 }

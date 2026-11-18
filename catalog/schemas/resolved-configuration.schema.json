@@ -14549,6 +14549,10 @@
       "additionalProperties": false,
       "description": "X-Processor Pro register block with no work in flight.",
       "properties": {
+        "audio_converter": {
+          "description": "The job converts audio samples, as the XP4 audio format converter\n0xfffa8000 does (emulator `XppRegisterBlock::audio_converter`; needs\nthe job). Off, the job only raises its interrupt.",
+          "type": "boolean"
+        },
         "base": {
           "description": "Declared base.",
           "format": "uint64",

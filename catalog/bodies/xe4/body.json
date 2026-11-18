@@ -189,6 +189,38 @@
               "size": 4096,
               "idle_bits": [],
               "basis": "X-E4 2.01 copies three 256-word display parameter banks on this page in 0x021c1e18, via 0x021c1644. This virtual page retains the last written words; physical reset values and display side effects are not modeled."
+            },
+            {
+              "base": 4294410240,
+              "size": 4096,
+              "idle_bits": [],
+              "fixed_words": [
+                {
+                  "offset": 28,
+                  "value": 0
+                }
+              ],
+              "basis": "Serial audio port 1, the twin of port 0 (0xfff4f000, the same law in the xp4 processor map). Entering MOVIE (the DRIVE chooser's last row) runs X-E4 2.01 0x0126ad9c on the audio task: clock gate 0x011dfe64(0, 0x3e0003), then it writes 1 to +0x01c and waits for it to read 0 (port 0: 0x012679e8, gate 0x3d0003). Without this block the page was a last-write stand-in, +0x01c kept reading 1 and the audio task spun forever with every key unanswered (emulator observation, lane xp4-movie 2026-11-18). The reset completes at once and the word reads 0; other words read back their last write; nothing is attached to the port."
+            },
+            {
+              "base": 4294606848,
+              "size": 4096,
+              "idle_bits": [
+                {
+                  "offset": 0,
+                  "mask": 1
+                }
+              ],
+              "job": {
+                "start": {
+                  "offset": 4,
+                  "mask": 1
+                },
+                "irq_route": 144,
+                "ticks": 10
+              },
+              "audio_converter": true,
+              "basis": "Audio format converter, the X-T3 5.11 block (fujimod emulator-xpp blocks::AUDIO_CONTROL, upstream d1d7222e) at the same address. X-E4 2.01 driver: reset 0x011e4c70 clears +0x000 bit 0 and waits for it to read 1; table load 0x011e4cb0 writes the table address to +0x00c/+0x010, 0 to +0x008, 1 to +0x004 and waits for +0x004 bit 0 to clear; a conversion is 0x011e5190 (+0x004 = 1); 0x011e50a0 reads +0x008..+0x044 back. The movie recording reaches it after the audio DMA starts (unmapped read of +0x000 without it). Line 144 is interrupt row 0x72 (HW-MAP-XE4). The job pulses its line after 10 ticks (not measured); the conversion law is upstream's declared left-justified stand-in."
             }
           ]
         }

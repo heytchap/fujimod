@@ -1459,6 +1459,11 @@ pub struct RegisterBlock {
     /// Command writes that set a field of a status word.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<RegisterBlockCommand>,
+    /// The job converts audio samples, as the XP4 audio format converter
+    /// 0xfffa8000 does (emulator `XppRegisterBlock::audio_converter`; needs
+    /// the job). Off, the job only raises its interrupt.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub audio_converter: bool,
     /// Declared size.
     pub size: u64,
 }
