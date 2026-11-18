@@ -51,6 +51,12 @@ impl Clocks {
         })
     }
 }
+impl Clocks {
+    /// The control word at `address` (0 if not wired), without advancing.
+    pub fn control(&self, address: u64) -> u16 {
+        self.state.get(&address).map_or(0, |c| c.control)
+    }
+}
 impl Device for Clocks {
     fujimod_emulator_devices::checkpoint_fields!(state:BTreeMap<u64,Clock>);
     fn fingerprint(&self) -> Result<Value, String> {
@@ -280,5 +286,6 @@ mod tests {
 }
 
 pub mod host;
+pub mod latency;
 pub mod registers;
 pub mod uhs2;

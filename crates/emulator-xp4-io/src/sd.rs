@@ -34,6 +34,10 @@ pub struct Options {
     /// offset takes precedence over the standard bank.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub vendor_offsets: Vec<u64>,
+    /// Card timing (`sdhci::latency`): a preset with a seed or a full model.
+    /// Absent or `{"preset": "instant"}`: every command takes `transfer_ticks`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latency: Option<fujimod_emulator_ip::sdhci::latency::Spec>,
 }
 
 pub struct Controller {
@@ -59,6 +63,10 @@ impl Controller {
             initialization_fault: host::InitializationFault::None,
             high_speed: options.high_speed,
             ram_banks: options.ram_banks.clone(),
+            latency: match &options.latency {
+                Some(spec) => spec.resolve()?,
+                None => None,
+            },
         };
         let host = if let Some(irq) = irq {
             SdHost::new(

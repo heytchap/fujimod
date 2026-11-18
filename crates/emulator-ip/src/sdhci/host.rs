@@ -59,6 +59,9 @@ pub struct Options {
     /// Further DRAM banks SDMA reaches: (physical base, bytes).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ram_banks: Vec<(u64, u64)>,
+    /// Optional card timing model (see `latency`); none = `transfer_ticks`.
+    #[serde(default)]
+    pub latency: Option<super::latency::Latency>,
 }
 const MAX_DATA_FAULTS: usize = 32;
 const COMMAND_TIMEOUT_ERROR: u16 = 1;
@@ -156,6 +159,7 @@ pub struct SdHost {
     faults: Vec<DataFault>,
     fault_history: Vec<DataFaultEvent>,
     cmd8_responses: u64,
+    latency: Option<super::latency::Model>,
 }
 /// CMD6 status (SD Physical Layer 4.3.10) of a card whose group 1 offers
 /// default and high speed and whose groups 2-6 offer function 0 only.
@@ -236,7 +240,13 @@ impl SdHost {
             return Err("Invalid SD latency, RCA or DRAM extent".into());
         }
         let clocks = Clocks::new(&[(options.base + 0x2c, options.clock_ticks)])?;
+        let latency = options
+            .latency
+            .clone()
+            .map(super::latency::Model::new)
+            .transpose()?;
         Ok(Self {
+            latency,
             options,
             register_gate: None,
             reads: StorageReads::default(),
@@ -713,6 +723,51 @@ impl SdHost {
         }
         Ok(request)
     }
+    /// Ticks until a request's next event under the timing model, or
+    /// `transfer_ticks` without one. `phase`: 0 the command starts, 1 a PIO
+    /// response is in, 2 a later data step; `pio_block`: a PIO step moving
+    /// one block.
+    fn delay(&mut self, now: u64, r: &Request, phase: u8, pio_block: bool) -> u64 {
+        if self.latency.is_none() {
+            return self.options.transfer_ticks;
+        }
+        let dir = match r.payload {
+            Payload::Read(_) => Some(false),
+            Payload::Write(_) => Some(true),
+            _ => None,
+        };
+        let pio = r.transfer != Transfer::Dma;
+        let (blocks, last) = if dir.is_none() {
+            (0, false)
+        } else if !pio {
+            let boundary = 4096usize << (self.regs.get(4) >> 12 & 7);
+            let address = r.address as usize + r.cursor;
+            let len = (r.quantity - r.cursor).min(boundary - address % boundary);
+            (len.div_ceil(512) as u64, r.cursor + len >= r.quantity)
+        } else if pio_block {
+            (1, r.cursor + 512 >= r.quantity)
+        } else {
+            (0, false)
+        };
+        let last_write = dir == Some(true) && last && (!pio || pio_block);
+        // Bus inputs (used only with the model's `bus` option): SDCLK from
+        // clock control +0x2c (10-bit divider N, SDCLK = base / 2N, N = 0 is
+        // base), width from host control +0x28 bit 1, CMD6 status length.
+        let clock = self.clocks.control(self.options.base + 0x2c);
+        let divider = u64::from(clock >> 8 & 0xff) | u64::from(clock >> 6 & 3) << 8;
+        let meta = match r.payload {
+            Payload::Metadata { len, .. } => len as u64,
+            _ => 0,
+        };
+        let wide = self.regs.get(0x28) & 2 != 0;
+        let m = self.latency.as_mut().unwrap();
+        if let Some(base) = m.cfg.bus.as_ref().map(|b| b.base_clock_hz) {
+            m.sdclk_hz = if divider == 0 { base } else { base / (2 * divider) };
+            m.wide = wide;
+            m.meta_bytes = meta;
+        }
+        m.step(now, r.command, dir, blocks, phase, pio, last_write)
+    }
     fn start(&mut self, cx: &mut Cx<'_>, word: u32) -> Result<(), String> {
         let rom = self.options.protocol == Protocol::Rom;
         if self.busy() || self.regs.get(0x30) != 0 || self.regs.get(0x32) != 0 {
@@ -737,6 +792,17 @@ impl SdHost {
         }
         let argument = self.regs.word(8);
         let mut r = self.plan(word, argument)?;
+        // Card initialization busy (latency `bus`): an initializing ACMD41
+        // answers with OCR bit 31 (and CCS) clear and the card stays idle
+        // until its busy period ends (Physical Layer 4.2.3).
+        if self.app
+            && r.command == 41
+            && r.response[3] & 0x80 != 0
+            && self.latency.as_mut().is_some_and(|m| m.init_busy(cx.now()))
+        {
+            r.response[3] &= !0xc0;
+            r.state = State::Idle;
+        }
         if rom && r.command != 17 && word as u16 != 0 {
             return Err("ROM non-data command has transfer mode bits".into());
         }
@@ -808,9 +874,10 @@ impl SdHost {
                 self.card.reserve_write(first, (r.quantity / 512) as u32)?;
             }
         }
+        let ticks = self.delay(cx.now(), &r, 0, false);
         r.due = Some(
             cx.now()
-                .checked_add(self.options.transfer_ticks)
+                .checked_add(ticks)
                 .ok_or("SD deadline overflow")?,
         );
         self.select_fault(&mut r)?;
@@ -894,9 +961,10 @@ impl SdHost {
                 && r.command != 17
             {
                 r.phase = Phase::Response;
+                let ticks = self.delay(cx.now(), &r, 1, r.transfer == Transfer::PioRead);
                 r.due = Some(
                     cx.now()
-                        .checked_add(self.options.transfer_ticks)
+                        .checked_add(ticks)
                         .ok_or("SD PIO deadline overflow")?,
                 );
                 self.request = Some(r);
@@ -1037,11 +1105,19 @@ impl SdHost {
                 r.cursor += block;
             }
             r.phase = Phase::Sector;
+            let r = self.request.take().unwrap();
+            let ticks = if !is_write && r.cursor >= r.quantity {
+                self.delay(cx.now(), &r, 2, false)
+            } else {
+                self.delay(cx.now(), &r, 2, true)
+            };
+            let mut r = r;
             r.due = Some(
                 cx.now()
-                    .checked_add(self.options.transfer_ticks)
+                    .checked_add(ticks)
                     .ok_or("SD PIO deadline overflow")?,
             );
+            self.request = Some(r);
         }
         Ok(value)
     }
@@ -1230,11 +1306,15 @@ impl SdHost {
                 return Err("SDMA resume requires boundary ACK and current address".into());
             }
             r.phase = Phase::Command;
+            let r = self.request.take().unwrap();
+            let ticks = self.delay(cx.now(), &r, 2, false);
+            let mut r = r;
             r.due = Some(
                 cx.now()
-                    .checked_add(self.options.transfer_ticks)
+                    .checked_add(ticks)
                     .ok_or("SD deadline overflow")?,
             );
+            self.request = Some(r);
             return Ok(());
         }
         // Status and signal enables only mask latched status bits and their
@@ -1320,6 +1400,10 @@ struct Snapshot {
     rom_fifo_ready: bool,
     faults: Vec<DataFault>,
     fault_history: Vec<DataFaultEvent>,
+    /// The card timing model's stream and deadlines (absent: no model, or a
+    /// checkpoint from before the model was checkpointed).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    latency: Option<super::latency::Saved>,
 }
 impl Device for SdHost {
     fn card_slot(&self) -> Option<&(dyn fujimod_emulator_devices::capability::CardSlot + 'static)> {
@@ -1356,6 +1440,8 @@ impl Device for SdHost {
             rom_fifo_ready: bool,
             faults: &'a [DataFault],
             fault_history: &'a [DataFaultEvent],
+            #[serde(skip_serializing_if = "Option::is_none")]
+            latency: Option<super::latency::Saved>,
         }
         fujimod_emulator_devices::checkpoint::Checkpoint::encode(
             self.name(),
@@ -1380,6 +1466,7 @@ impl Device for SdHost {
                 rom_fifo_ready: self.rom_fifo_ready,
                 faults: &self.faults,
                 fault_history: &self.fault_history,
+                latency: self.latency.as_ref().map(|m| m.save()),
             },
         )
     }
@@ -1422,6 +1509,9 @@ impl Device for SdHost {
         self.rom_fifo_ready = s.rom_fifo_ready;
         self.faults = s.faults;
         self.fault_history = s.fault_history;
+        if let (Some(m), Some(saved)) = (self.latency.as_mut(), s.latency.as_ref()) {
+            m.restore(saved);
+        }
         self.publish_reads();
         Ok(())
     }
@@ -1511,8 +1601,17 @@ impl Device for SdHost {
         if cx.refusal().is_some() {
             return;
         }
+        let powered = self.regs.get(0x28) & 0x100 != 0;
         if let Err(reason) = self.store(cx, offset, size, value as u32) {
             cx.fail(reason);
+        }
+        // Bus power off (power control +0x29 bit 0, also cleared by a full
+        // software reset): the card starts initialization over.
+        if powered
+            && self.regs.get(0x28) & 0x100 == 0
+            && let Some(m) = self.latency.as_mut()
+        {
+            m.power_off();
         }
         if cx.refusal().is_none() {
             self.publish_reads();
@@ -1552,7 +1651,8 @@ impl Device for SdHost {
                 "cursor":r.cursor,"quantity":r.quantity,"deadline":r.due})),
             "clocks":self.clocks.save(), "initialization_fault":self.options.initialization_fault,
             "cmd8_responses":self.cmd8_responses,
-            "data_faults":self.faults, "fault_history":self.fault_history
+            "data_faults":self.faults, "fault_history":self.fault_history,
+            "latency":self.latency.as_ref().map(|m| serde_json::json!({"stats":m.stats,"busy_until":m.busy_until}))
         })
     }
     fn fast_reads(&self, window_base: u64, window_size: u64) -> Vec<FastReadWord> {
@@ -1713,6 +1813,7 @@ mod tests {
                 rca: 0x1234,
                 ram_bytes: 0x10000,
                 initialization_fault: InitializationFault::None,
+                latency: None,
                 high_speed: false,
                 ram_banks: vec![],
             },
@@ -1975,6 +2076,67 @@ mod tests {
         let mut cx = h.cx();
         m.advance(&mut cx);
         assert_eq!(cx.refusal(), None);
+    }
+    #[test]
+    fn options_without_latency_are_instant() {
+        // Profiles that declare no `latency` (every X70/EXR2 sdhci-card profile today) keep the fixed
+        // transfer_ticks model.
+        let options: Options = serde_json::from_str(
+            r#"{"base":4294721536,"protocol":"sdhc","transfer_ticks":4800,"clock_ticks":2,"rca":1,"ram_bytes":65536}"#,
+        )
+        .unwrap();
+        assert_eq!(options.latency, None);
+        let m = host(Protocol::Sdhc);
+        assert!(m.latency.is_none());
+    }
+    #[test]
+    fn latency_bus_init_busy_survives_a_checkpoint_and_power_cycle() {
+        use super::super::latency::{Bus, Latency};
+        let with_latency = || {
+            let mut m = host(Protocol::Sdhc);
+            m.latency = Some(super::super::latency::Model::new(Latency {
+                seed: 4, ticks_per_us: 1, command_us: [10, 20], read_access_us: [100, 200], read_block_us: [30, 40],
+                write_block_us: [50, 60], write_busy_us: [300, 400], write_stall_permille: 0, write_stall_us: [0, 0],
+                gc_permille: 0, gc_us: [0, 0], trace_us: 0,
+                bus: Some(Bus { base_clock_hz: 50_000_000, init_busy_us: [5000, 5000], r1b_busy_us: [0, 0] }),
+            }).unwrap());
+            m
+        };
+        let mut m = with_latency();
+        let mut h = Ram::new(0x10000);
+        setup(&mut m, &mut h);
+        let acmd41 = |m: &mut SdHost, h: &mut Ram| {
+            command(m, h, 0x371a0000, 0);
+            due(m, h);
+            command(m, h, 0x29020000, 0x40ff8000);
+            due(m, h);
+            m.response[3] & 0x80 != 0
+        };
+        for (word, arg) in [(0, 0), (0x081a0000, 0x1aa)] {
+            command(&mut m, &mut h, word, arg);
+            due(&mut m, &mut h);
+        }
+        assert!(!acmd41(&mut m, &mut h), "first ACMD41 reports busy");
+        assert_eq!(m.state, State::Idle);
+        let saved = m.checkpoint().unwrap();
+        let mut restored = with_latency();
+        restored.restore_checkpoint(&saved).unwrap();
+        let mut h2 = Ram::new(0x10000);
+        h2.now = h.now;
+        assert_eq!(restored.latency.as_ref().unwrap().save(), m.latency.as_ref().unwrap().save());
+        assert!(!acmd41(&mut restored, &mut h2));
+        h.now += 6000;
+        h2.now += 6000;
+        assert!(acmd41(&mut m, &mut h) && acmd41(&mut restored, &mut h2), "ready after the busy period");
+        assert_eq!(m.state, State::Ready);
+        // Bus power off: the card starts over.
+        write(&mut m, &mut h, 0x28, 2, 0);
+        write(&mut m, &mut h, 0x28, 2, 0x100);
+        for (word, arg) in [(0, 0), (0x081a0000, 0x1aa)] {
+            command(&mut m, &mut h, word, arg);
+            due(&mut m, &mut h);
+        }
+        assert!(!acmd41(&mut m, &mut h));
     }
     #[test]
     fn enumeration_deadlines_clock_and_held_irq() {
