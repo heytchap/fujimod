@@ -3,6 +3,7 @@
 mod abort;
 mod client;
 mod counted;
+mod handoff;
 mod definition;
 mod initial_security;
 mod perfstat;
@@ -134,11 +135,13 @@ struct RunState {
 
 struct Cluster {
     // Destroy processors before their RAM backing and callback contexts.
-    cpus: Vec<counted::Processor>,
+    cpus: handoff::Swap<Vec<counted::Processor>>,
     // Counted native-block execution (`counted.rs`) instead of the
-    // per-instruction hook.
-    counted: bool,
-    maintenance: maintenance::Maintenance,
+    // per-instruction hook. Set once by the boot ROM handoff (`handoff.rs`).
+    counted: Cell<bool>,
+    // Exact while the boot ROM runs, then counted (`handoff.rs`).
+    counted_after_rom: Cell<bool>,
+    maintenance: handoff::Swap<maintenance::Maintenance>,
     ram: Backing,
     dram_alias: Option<u64>,
     memory: Vec<memory::Window>,
@@ -954,7 +957,7 @@ fn special(c: &Cluster, core: usize, address: u64, word: u32) -> Result<(), Stri
                 c.write_reg(core, arm::CORE[rd + 1], (value >> 32) as u32)?;
             }
             state.exclusive[core] = Some((physical, size));
-            if c.counted {
+            if c.counted.get() {
                 // Counted runs see stores on watched pages only: route
                 // every core's stores to this monitor through `store`.
                 for cpu in &c.cpus {
@@ -1290,7 +1293,7 @@ impl Session {
     /// Whether this session runs counted native blocks (`FUJIMOD_XP4_COUNTED`)
     /// instead of the per-instruction hook.
     pub fn counted_execution(&self) -> bool {
-        self.inner.counted
+        self.inner.counted.get()
     }
     pub fn ram_bytes(&self) -> usize {
         self.inner.ram.len()
@@ -1544,6 +1547,7 @@ impl Session {
             fujimod_emulator::board::factory::translation_cache_size_bytes(cores)?;
         let library = Library::linked()?;
         let mut counted = counted::requested();
+        let mut after_rom = false;
         if counted
             && let Some(name) = counted::unsupported(
                 boot_rom,
@@ -1551,7 +1555,14 @@ impl Session {
                 storage_immutable_prefix.is_some(),
             )
         {
-            eprintln!("FUJIMOD_XP4_COUNTED ignored: counted execution does not support {name}");
+            // The XP4 boot ROM (Thumb) and its PMU clock need the per-instruction hook only while the ROM runs:
+            // switch to counted engines once every core has left it (`handoff.rs`), unless opted out.
+            after_rom = xpp_boot.is_none() && storage_immutable_prefix.is_none() && handoff::after_rom_requested();
+            if after_rom {
+                eprintln!("FUJIMOD_XP4_COUNTED: exact while {name} runs, counted after the boot ROM hands off");
+            } else {
+                eprintln!("FUJIMOD_XP4_COUNTED ignored: counted execution does not support {name}");
+            }
             counted = false;
         }
         let cpus = (0..cores)
@@ -2179,9 +2190,10 @@ impl Session {
         let xip_source = devices.as_ref().and_then(|d| d.nor_epoch());
         let labels_set: BTreeSet<u32> = labels.iter().copied().collect();
         let mut inner = Box::new(Cluster {
-            cpus,
-            counted,
-            maintenance,
+            cpus: handoff::Swap::new(cpus),
+            counted: Cell::new(counted),
+            counted_after_rom: Cell::new(after_rom),
+            maintenance: handoff::Swap::new(maintenance),
             ram,
             dram_alias,
             memory,
@@ -2281,7 +2293,7 @@ impl Session {
             }
             if let Some(alias) = inner.dram_alias {
                 let ram = NonNull::new(inner.ram.as_ptr()).unwrap();
-                if inner.counted {
+                if inner.counted.get() {
                     // The counted engine's shared memory keeps one physical
                     // identity per backing: the alias is DRAM at physical 0.
                     // The raw engine maps it exactly as `map_backing` does.
@@ -2313,7 +2325,7 @@ impl Session {
                 core,
             }));
             let data = (&*inner.hooks[core] as *const Hook).cast_mut().cast();
-            if inner.counted {
+            if inner.counted.get() {
                 // Labels are single-address observers in counted runs.
                 let labels = inner.labels.clone();
                 for label in labels {
@@ -2358,7 +2370,7 @@ impl Session {
                 },
             ] {
                 let id = unsafe { inner.cpus[core].install_hook(hook) }?;
-                if inner.counted && matches!(hook, CpuHook::Memory { .. }) {
+                if inner.counted.get() && matches!(hook, CpuHook::Memory { .. }) {
                     // Store observations only clear exclusive monitors: in
                     // counted runs they reach the board on watched pages,
                     // and every armed monitor's page is watched. An
@@ -2380,13 +2392,13 @@ impl Session {
                             },
                         })
                     }?;
-                    if inner.counted {
+                    if inner.counted.get() {
                         // Monitors live in DRAM only, so these never fire.
                         inner.cpus[core].hook_watched(id, true)?;
                     }
                 }
             }
-            if inner.counted {
+            if inner.counted.get() {
                 let backings: Vec<_> = std::iter::once((0, ram_size as u64))
                     .chain(inner.dram_alias.map(|a| (a, a + ram_size as u64)))
                     .chain(
@@ -2462,7 +2474,7 @@ impl Session {
     ) -> Result<(), String> {
         self.inner.host_mutation()?;
         self.inner.cpu(core)?;
-        if self.inner.counted {
+        if self.inner.counted.get() {
             return Err(counted::NEEDS_EXACT.to_owned());
         }
         let state = unsafe { &mut *self.inner.state.get() };
@@ -2559,7 +2571,7 @@ impl Session {
             }
             state.pc_observers[core] = addresses.iter().copied().collect();
         }
-        if self.inner.counted {
+        if self.inner.counted.get() {
             // Counted runs observe single addresses, as labels and call
             // returns do; an observer hook stays installed once added (a
             // cleared address only stops reaching the callback).
@@ -2571,7 +2583,7 @@ impl Session {
     /// `writes_only` records stores alone, so reads and fetches of hot ranges do not consume the record bound.
     pub fn memory_watch_begin(&self, ranges: Vec<(u64, u64)>, limit: usize, writes_only: bool) -> Result<(), String> {
         self.inner.host_mutation()?;
-        if self.inner.counted {
+        if self.inner.counted.get() {
             return Err(counted::NEEDS_EXACT.to_owned());
         }
         if ranges.is_empty()
@@ -2667,7 +2679,7 @@ impl Session {
         quota_per_edge: bool,
     ) -> Result<(), String> {
         self.inner.host_mutation()?;
-        if self.inner.counted {
+        if self.inner.counted.get() {
             return Err(counted::NEEDS_EXACT.to_owned());
         }
         if unsafe { (*self.inner.state.get()).driver_guard.is_some() } {
@@ -2771,7 +2783,7 @@ impl Session {
         if target > u64::from(u32::MAX) || target & 1 != 0 {
             return Err("Run-to target must be an even 32-bit instruction address".to_owned());
         }
-        if self.inner.counted {
+        if self.inner.counted.get() {
             return Err(counted::NEEDS_EXACT.to_owned());
         }
         self.run_inner(core, budget, Some(target))
@@ -2813,7 +2825,7 @@ impl Session {
             unsafe {
                 (*c.state.get()).redirected = None;
             }
-            if c.counted {
+            if c.counted.get() {
                 c.run_counted(core, budget)?;
                 if let Some(pc) = unsafe { (*c.state.get()).redirected.take() } {
                     c.write_reg(core, arm::PC, pc)?;

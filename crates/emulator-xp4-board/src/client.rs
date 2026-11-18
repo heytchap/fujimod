@@ -91,6 +91,7 @@ impl Session {
         if quantum == 0 {
             return Err("Board quantum must be positive".to_owned());
         }
+        self.handoff_after_rom()?;
         let target = unsafe { (*self.inner.state.get()).instructions }
             .checked_add(limit)
             .ok_or_else(|| "Instruction budget overflows".to_owned())?;
