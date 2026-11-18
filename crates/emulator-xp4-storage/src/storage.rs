@@ -15,6 +15,29 @@ pub const CONTROLLER: u64 = 0xfffd8000;
 pub const DMA: u64 = 0xfffe0000;
 pub const FLASH: u64 = 0xf0000000;
 pub const FLASH_SIZE: u64 = 0x08000000;
+
+/// Camera-like 3-byte addressing (diagnostic, off by default). `FUJIMOD_XP4_NOR_WRAP3B=1`: while the controller mode
+/// register (+0x14) address field is not 3 (4-byte; the boot ROM state is 0x101002, FAST_READ 0x0b), a mapped aperture
+/// read at flash offset >= 16 MiB returns the bytes at offset & 0xffffff, as the NOR does on the camera. Each wrapped
+/// 4 KiB page is reported once on stderr as `wrap3b:`.
+fn wrap3b_address(address: u64, mode: u32) -> u64 {
+    use std::sync::{Mutex, OnceLock};
+    static ON: OnceLock<bool> = OnceLock::new();
+    static SEEN: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+    if !*ON.get_or_init(|| std::env::var_os("FUJIMOD_XP4_NOR_WRAP3B").is_some_and(|v| v == "1")) {
+        return address;
+    }
+    let offset = address - FLASH;
+    if mode & 0xf == 3 || offset < 0x100_0000 {
+        return address;
+    }
+    let mut seen = SEEN.lock().unwrap();
+    if !seen.contains(&(offset & !0xfff)) {
+        seen.push(offset & !0xfff);
+        eprintln!("wrap3b: read {offset:#x} in mode {mode:#x} -> {:#x} (page {})", offset & 0xff_ffff, seen.len());
+    }
+    FLASH + (offset & 0xff_ffff)
+}
 /// Fixed DMA addresses at or above this one are peripheral FIFOs (X-T3 5.11:
 /// serial audio port 0, receive 0xfff4f000 and transmit 0xfff4f004).
 pub const PERIPHERAL_FIFOS: u64 = 0xfff00000;
@@ -602,6 +625,7 @@ impl SerialFlashController {
             if write {
                 return Err("CPU store to NOR aperture without a program command".into());
             }
+            let address = wrap3b_address(address, self.regs[0x14 / 4]);
             // A declared sampling miss is not permission to read outside the
             // attached input. Check coverage before counting or returning it.
             self.port.lock().unwrap().nor.check_read_backing(address, size as usize)?;
