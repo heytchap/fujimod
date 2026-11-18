@@ -11,8 +11,8 @@
   "execution": null,
   "overlays": [],
   "dram_address_space": {
-    "limit_bytes": 536870912,
-    "basis": "Declared virtual address-space limit used for the Discovery run; physical DRAM size is unknown."
+    "limit_bytes": 1610612736,
+    "basis": "Declared virtual address-space limit (1.5 GiB). The X-E4 still capture programs its developed picture into RAM: RECC writes the 6256 x 4176 packed 4:2:2 picture at 0x13b0e000 and RESZ writes its 6240 x 4160 output at 0x40000000 (emulator observation, card build b/ec, 2026-11-18), so the old 512 MiB limit refused the first still. The RAW destination 0x6397f000 stays in the opt-in still-capture backing window above this limit (overlay xe4-201-card-still-capture-inputs). Physical DRAM size is not measured."
   },
   "preset": {
     "factory_options": {},
