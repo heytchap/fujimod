@@ -95,6 +95,7 @@ impl Session {
         if quantum == 0 {
             return Err("Board quantum must be positive".to_owned());
         }
+        self.handoff_after_rom()?;
         let target = unsafe { (*self.inner.state.get()).instructions }
             .checked_add(limit)
             .ok_or_else(|| "Instruction budget overflows".to_owned())?;
@@ -149,7 +150,7 @@ impl Session {
         }
         self.inner.host_mutation()?;
         let state = unsafe { &mut *self.inner.state.get() };
-        if self.inner.counted || !state.discovery.enabled || !state.callee_stubs.is_empty() || stubs.len() > 4096 {
+        if self.inner.counted.get() || !state.discovery.enabled || !state.callee_stubs.is_empty() || stubs.len() > 4096 {
             return Err("XP4 callee substitutions require a fresh exact discovery hook set".into());
         }
         let mut entries = BTreeMap::new();
@@ -192,7 +193,7 @@ impl Session {
 
     pub fn begin_pc_trace(&self, limit: usize) -> Result<(), String> {
         self.inner.host_mutation()?;
-        if self.inner.counted {
+        if self.inner.counted.get() {
             return Err(counted::NEEDS_EXACT.into());
         }
         let state = unsafe { &mut *self.inner.state.get() };

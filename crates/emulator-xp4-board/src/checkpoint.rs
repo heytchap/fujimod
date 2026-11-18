@@ -128,7 +128,7 @@ impl Session {
         self.inner.host_mutation()?;
         self.inner.maintenance.ready(&self.inner.cpus)?;
         let state = unsafe { &*self.inner.state.get() };
-        if self.inner.counted || state.discovery.enabled || state.counted_core.is_some()
+        if self.inner.counted.get() || state.discovery.enabled || state.counted_core.is_some()
             || state.failure.is_some() || state.redirected.is_some() || state.driver_guard.is_some()
             || state.recorder.is_some() || state.memory_watch.is_some() || state.pc_trace.is_some()
             || state.pc_observers.iter().any(|observer| !observer.is_empty()) || !state.xip.is_empty()
