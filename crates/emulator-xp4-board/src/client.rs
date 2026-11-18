@@ -143,7 +143,18 @@ impl Session {
             if self.exact_poll_slice(core, budget)? {
                 continue;
             }
-            self.run(core, budget)?;
+            // A lone runnable core would get the following whole quanta too:
+            // a proven poll may span them (`pollskip.rs`), ending exactly at
+            // the end of one of them.
+            let extra = if runnable.len() == 1 {
+                (remaining - budget as u64) / quantum as u64 * quantum as u64
+            } else {
+                0
+            };
+            self.inner.set_poll_extension(core, extra, quantum as u64);
+            let result = self.run(core, budget);
+            self.inner.set_poll_extension(core, 0, quantum as u64);
+            result?;
         }
     }
 

@@ -2321,7 +2321,7 @@ impl Session {
                 remap_pending: false,
                 remap_ready: false,
                 driver_guard: None,
-                poll: pollskip::Polls::new(cores, counted),
+                poll: pollskip::Polls::new(cores),
             }),
         });
         for core in 0..cores {

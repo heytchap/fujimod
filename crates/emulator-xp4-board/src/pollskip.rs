@@ -79,6 +79,11 @@ struct CorePoll {
     quiet_until: u64,
     /// Instruction count at which the current scheduler slice ends.
     slice_end: u64,
+    /// Whole quanta the scheduler would hand this core after the current
+    /// slice if nothing changes (it is the only runnable core), and the
+    /// quantum: a proven window may span them (`Cluster::set_poll_extension`).
+    extension: u64,
+    quantum: u64,
     backoff: HashMap<(u32, u64, u64), (u32, u64)>,
     /// The last proven loop state (PC of the read, registers right after it,
     /// period, read): a later boundary at exactly this state re-verifies it
@@ -94,6 +99,7 @@ pub(super) struct Polls {
     skips: u64,
     skipped: u64,
     reentries: u64,
+    spanned: u64,
     logged: BTreeSet<(u32, u64, u32)>,
     notes: BTreeMap<&'static str, u64>,
 }
@@ -109,17 +115,19 @@ fn note(polls: &mut Polls, why: &'static str, detail: impl FnOnce() -> String) {
     }
 }
 impl Polls {
-    pub(super) fn new(cores: usize, counted: bool) -> Self {
+    /// Active in counted runs only: its hooks are called from counted
+    /// execution alone (a boot-ROM start switches to counted at the handoff).
+    pub(super) fn new(cores: usize) -> Self {
         Self {
-            on: counted && requested(),
+            on: requested(),
             cores: (0..cores).map(|_| CorePoll::default()).collect(),
             ..Self::default()
         }
     }
     pub(super) fn line(&self) -> String {
         format!(
-            "pollskip(on={} armed={} reentries={} failed={} skips={} skipped_instructions={} notes={:?})",
-            self.on, self.armed, self.reentries, self.failed, self.skips, self.skipped, self.notes
+            "pollskip(on={} armed={} reentries={} failed={} skips={} skipped_instructions={} spanned_slices={} notes={:?})",
+            self.on, self.armed, self.reentries, self.failed, self.skips, self.skipped, self.spanned, self.notes
         )
     }
     /// Every MMIO access reaches `Cluster::device_access` first: count it per
@@ -233,7 +241,7 @@ impl Cluster {
         }
         let p = &mut polls.cores[core];
         // Too little of the slice left to verify and still skip some periods.
-        if p.slice_end.saturating_sub(instructions) < MIN_SLICE_PERIODS * period {
+        if (p.slice_end + p.extension).saturating_sub(instructions) < MIN_SLICE_PERIODS * period {
             return Ok(false);
         }
         if let Some(entry) = p.backoff.get_mut(&(pc, period, read.address))
@@ -255,6 +263,16 @@ impl Cluster {
             p.armed = None;
             p.verify = None;
             p.slice_end = end;
+        }
+    }
+    /// The scheduler (`run_slices`): `extra` instructions in whole `quantum`s
+    /// would follow the next slice of `core` unchanged, because it is the only
+    /// runnable core; zero after the slice.
+    pub(crate) fn set_poll_extension(&self, core: usize, extra: u64, quantum: u64) {
+        let state = unsafe { &mut *self.state.get() };
+        if let Some(p) = state.poll.cores.get_mut(core) {
+            p.extension = extra;
+            p.quantum = quantum;
         }
     }
     /// `size` bytes of DRAM at a physical address (the low boot window and
@@ -311,7 +329,7 @@ impl Cluster {
         if p.armed.is_none()
             && p.verify.is_none()
             && let Some((pc, registers, period, read)) = p.proven
-            && MIN_SLICE_PERIODS * period <= *remaining
+            && MIN_SLICE_PERIODS * period <= *remaining + p.extension
             && self.reg(core, arm::PC)? == registers[15]
             && self.poll_registers(core)? == registers
         {
@@ -473,7 +491,16 @@ impl Cluster {
             note(&mut state.poll, "verify-value-moved", || format!("pc={:#x}", v.pc));
             return Ok(None);
         }
-        let limit = (*remaining).min(self.room()?.max(1));
+        // Past the slice end only into whole quanta this core would run next
+        // anyway; discovery settles poll trials per slice, so not with it.
+        // The scheduler granted the following quanta when this core was alone;
+        // another core made runnable since (by `due()` at a boundary of this
+        // slice) takes the next slice, so then stay inside this one.
+        let alone = state.waiting.iter().enumerate().all(|(c, w)| c == core || *w != 0);
+        let p = &state.poll.cores[core];
+        let extension = if state.discovery.enabled || p.quantum == 0 || !alone { 0 } else { p.extension };
+        let quantum = p.quantum;
+        let limit = (*remaining + extension).min(self.room()?.max(1));
         let rate = self.instruction_rate.get();
         // Skipped read j sits at entry j*k from here; it must be accounted
         // before `until`, and the last skipped entry before the run limit.
@@ -517,7 +544,17 @@ impl Cluster {
         p.accesses += m;
         p.prev = Some((v.pc, state.instructions, p.accesses, v.read));
         p.quiet_until = instructions + limit;
-        *remaining -= skipped;
+        if skipped < *remaining {
+            *remaining -= skipped;
+        } else {
+            // Continue to the end of the scheduler slice that holds the new
+            // position: every later slice starts where it would have.
+            let slices = (skipped - *remaining) / quantum + 1;
+            p.extension -= slices * quantum;
+            p.slice_end += slices * quantum;
+            *remaining = *remaining + slices * quantum - skipped;
+            state.poll.spanned += slices;
+        }
         let runnable = state.waiting.iter().filter(|w| **w == 0).count();
         let polls = &mut state.poll;
         polls.skips += 1;
@@ -526,6 +563,7 @@ impl Cluster {
             let key = if runnable == 1 { "skip-runnable-1" } else { "skip-runnable-2+" };
             *polls.notes.entry(key).or_insert(0) += 1;
             *polls.notes.entry("skip-limit-is-slice").or_insert(0) += u64::from(limit == *remaining + skipped);
+            *polls.notes.entry("skip-with-extension").or_insert(0) += u64::from(extension > 0);
         }
         if logging() {
             let key = (v.pc, v.period, v.registers[14]);
