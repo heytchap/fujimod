@@ -59,6 +59,11 @@ impl Controller {
             initialization_fault: host::InitializationFault::None,
             high_speed: options.high_speed,
             ram_banks: options.ram_banks.clone(),
+            // epic1f hunt: SD card timing model from FUJIMOD_SD_LATENCY (JSON, sdhci::latency::Latency).
+            latency: match std::env::var("FUJIMOD_SD_LATENCY") {
+                Ok(j) if options.base == 0xfffc4000 => Some(serde_json::from_str(&j).map_err(|e| format!("FUJIMOD_SD_LATENCY: {e}"))?),
+                _ => None,
+            },
         };
         let host = if let Some(irq) = irq {
             SdHost::new(

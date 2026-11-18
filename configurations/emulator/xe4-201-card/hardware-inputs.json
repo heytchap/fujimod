@@ -171,7 +171,7 @@
       ]
     },
     "gpio_input": {
-      "basis": "Declared virtual GPIO startup levels used by the Discovery run; physical levels are not measured.",
+      "basis": "Declared virtual GPIO startup levels used by the Discovery run; physical levels are not measured. Exception, bank 10 = 4 (the handoff board has 20): GPIO 10.4 is the SD slot switch, active low, and this board declares a card in the slot (sd_cards), so 10.4 reads low. Stock tests it as 0xa0004 through 0x11d8534 -> 0x11d9604 (input register +0x14 when direction register +0x08 bit 4 is set, else the output latch +0x00); 0xe24e34/0xe24e60 start the card driver (0x11d4664 -> 0x11da320) only when it reads 0. The stock loader sets bank 10 +0x08 = 0x7fff on every power-on (write helper 0x4cb0, caller 0x3fc0, about 60k instructions after reset in a boot ROM start), so a ROM-started board reads this pad. A host-placed start skips the loader and reads the zero latch, which hid the old level 20 (no card). The X-Pro3 board (xpro3-discovery) declares 10.4 low for the same switch.",
       "levels": [
         8,
         0,
@@ -183,7 +183,7 @@
         0,
         0,
         0,
-        20,
+        4,
         6,
         0,
         0,
