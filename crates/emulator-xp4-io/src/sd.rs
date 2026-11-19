@@ -277,6 +277,7 @@ mod tests {
             capabilities_2: 0x2077,
             slot_and_version: 0x0102_0000,
             vendor_offsets: vec![0x100, 0x1e0],
+            latency: None,
         };
         Controller::new(options, card, Contacts::new(true, false), None).unwrap()
     }

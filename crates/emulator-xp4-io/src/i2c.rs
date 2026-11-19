@@ -31,8 +31,11 @@ pub struct VirtualIdleReset {
 #[serde(deny_unknown_fields)]
 pub struct Profile {
     pub reset: VirtualIdleReset,
-    /// Positive host virtual ticks per address, data byte, or STOP.
+    /// Positive host virtual ticks per address or data byte.
     pub byte_ticks: u64,
+    /// Time to release the bus after STOP; defaults to a byte time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_ticks: Option<u64>,
 }
 /// Explicit synthetic register-file protocol: first write byte selects a
 /// pointer; later writes and reads increment it. Only declared cells exist.
@@ -112,7 +115,7 @@ pub struct ByteI2c {
 impl ByteI2c {
     pub fn new(base: u64, irq: u32, profile: Profile, peer: Peer) -> Result<Self, String> {
         if base & 3 != 0 || base.checked_add(0x20).is_none() || profile.byte_ticks == 0
-            || profile.reset.ccr & 0x80 != 0 || profile.reset.adr != 0 || profile.reset.csr > 0x3f {
+            || profile.stop_ticks == Some(0) || profile.reset.ccr & 0x80 != 0 || profile.reset.adr != 0 || profile.reset.csr > 0x3f {
             return Err("Invalid explicit byte I2C idle profile".into());
         }
         if let Peer::Register(p) = &peer
@@ -152,13 +155,11 @@ impl ByteI2c {
             }
             return Ok(None);
         }
-        if s.pending.as_ref().is_some_and(|p| p.operation==Operation::Stop) {
-            return Err("I2C STOP already pending".into());
-        }
         if control & MSS == 0 {
             if s.rx_ready { return Err("I2C STOP requires receive data consumption".into()); }
             if control & (ACK|SCC) != 0 { return Err("Unsupported idle I2C control".into()); }
-            return Ok((s.phase != Phase::Idle || s.pending.is_some()).then_some(Operation::Stop));
+            let stopping = s.pending.as_ref().is_some_and(|p| p.operation == Operation::Stop);
+            return Ok((!stopping && (s.phase != Phase::Idle || s.pending.is_some())).then_some(Operation::Stop));
         }
         if s.ccr & 0x20 == 0 || s.low_drives != 0 || s.pending.is_some() || s.rx_ready {
             return Err("I2C command while disabled, recovering, pending or unread".into());
@@ -178,6 +179,12 @@ impl ByteI2c {
             _ => Err("Unsupported I2C phase continuation".into()),
         }
     }
+    fn operation_ticks(&self, operation: Operation) -> u64 {
+        match operation {
+            Operation::Stop => self.profile.stop_ticks.unwrap_or(self.profile.byte_ticks),
+            _ => self.profile.byte_ticks,
+        }
+    }
     fn write_checked(&mut self, cx:&mut Cx<'_>, offset:u64, value:u8) -> Result<(),String> {
         let mut next=self.state.clone();
         match offset {
@@ -185,14 +192,16 @@ impl ByteI2c {
             4 => {
                 let op=self.command(value)?;
                 let pending=if let Some(operation)=op {
-                    Some(Pending {submitted:cx.now(),deadline:cx.now().checked_add(self.profile.byte_ticks).ok_or("I2C deadline overflow")?,operation})
+                    Some(Pending {submitted:cx.now(),deadline:cx.now().checked_add(self.operation_ticks(operation)).ok_or("I2C deadline overflow")?,operation})
                 } else {None};
                 next.bcr=(value & !(INT|BER|SCC)) | (next.bcr & value & (INT|BER));
                 if let Some(p)=&pending {
                     if matches!(p.operation,Operation::Address(_)) {next.bsr=0x80;}
                     next.staged=false;
                 }
-                next.pending=pending;
+                if pending.is_some() || !next.pending.as_ref().is_some_and(|p| p.operation == Operation::Stop) {
+                    next.pending = pending;
+                }
             }
             8|12|20|24 => {
                 // Disabling is an explicit cancellation, without bus-byte effects.
@@ -200,7 +209,12 @@ impl ByteI2c {
                     next.pending=None; next.phase=Phase::Idle; next.bcr=0; next.bsr=0;
                     next.staged=false; next.rx_ready=false; next.transport.stop(); next.ccr=value;
                 } else {
-                    if next.phase!=Phase::Idle || next.pending.is_some() {return Err("Active I2C reconfiguration unsupported".into());}
+                    // STOP is already latched. The driver may set up the next
+                    // transfer before it polls BUS BUSY for bus release.
+                    let stopping = next.pending.as_ref().is_some_and(|p| p.operation == Operation::Stop);
+                    if !stopping && (next.phase != Phase::Idle || next.pending.is_some()) {
+                        return Err("Active I2C reconfiguration unsupported".into());
+                    }
                     match offset {
                         8 if value & 0x80 == 0 => next.ccr=value,
                         12 if value==0 => next.adr=value,
@@ -266,7 +280,7 @@ impl ByteI2c {
             return Err("Incoherent byte I2C phase checkpoint".into());
         }
         if let Some(p)=&s.pending {
-            if p.submitted.checked_add(self.profile.byte_ticks)!=Some(p.deadline) || s.bcr&INT!=0 || s.rx_ready || s.staged {
+            if p.submitted.checked_add(self.operation_ticks(p.operation))!=Some(p.deadline) || s.bcr&INT!=0 || s.rx_ready || s.staged {
                 return Err("Invalid byte I2C pending deadline/event".into());
             }
             let legal=match p.operation {

@@ -12,7 +12,7 @@ impl Host for TestHost {
     fn record(&mut self,r:Record){self.records.push(r);}
 }
 const BASE:u64=0x1000;
-fn model(peer:Peer)->ByteI2c {ByteI2c::new(BASE,17,Profile{reset:VirtualIdleReset{ccr:0,adr:0,csr:0,fsr:0},byte_ticks:7},peer).unwrap()}
+fn model(peer:Peer)->ByteI2c {ByteI2c::new(BASE,17,Profile{reset:VirtualIdleReset{ccr:0,adr:0,csr:0,fsr:0},byte_ticks:7,stop_ticks:None},peer).unwrap()}
 fn peer()->Peer {Peer::Register(RegisterPeer{address:0x30,registers:BTreeMap::from([(0x10,0xa5),(0x11,0xb6)])})}
 fn write(m:&mut ByteI2c,h:&mut TestHost,o:u64,v:u64){let mut cx=Cx::new(h,3,0xabcdef,4);m.write(&mut cx,BASE+o,1,v);assert!(cx.refusal().is_none(),"{:?}",cx.refusal());}
 fn read(m:&mut ByteI2c,h:&mut TestHost,o:u64)->u64{let mut cx=Cx::new(h,2,0x8888,4);let v=m.read(&mut cx,BASE+o,1);assert!(cx.refusal().is_none());v}
@@ -165,4 +165,26 @@ fn late_phase_records_identify_bus_inputs_and_declared_completion_time() {
     assert_eq!(field(stop,"base"),Some(&Field::int(BASE)));
     assert_eq!(field(stop,"deadline"),Some(&Field::int(h.now)));
     assert_eq!(field(stop,"direction"),None);
+}
+
+#[test]
+fn stop_releases_the_bus_at_its_declared_deadline_during_next_setup() {
+    let mut profile = model(Peer::Empty).profile;
+    profile.stop_ticks = Some(2);
+    let mut controller = ByteI2c::new(BASE, 17, profile.clone(), Peer::Empty).unwrap();
+    let mut host = TestHost::default();
+    init(&mut controller, &mut host);
+    write(&mut controller, &mut host, 16, 0x60);
+    write(&mut controller, &mut host, 4, 0x52);
+    complete(&mut controller, &mut host);
+
+    write(&mut controller, &mut host, 4, 0x40);
+    init(&mut controller, &mut host);
+    let mut restored = ByteI2c::new(BASE, 17, profile, Peer::Empty).unwrap();
+    restored.restore(&controller.save()).unwrap();
+    advance(&mut restored, &mut host, 8);
+    assert_eq!(read(&mut restored, &mut host, 0) & 0x80, 0x80);
+    advance(&mut restored, &mut host, 9);
+    assert_eq!(read(&mut restored, &mut host, 0), 0);
+    assert_eq!(read(&mut restored, &mut host, 4), 0x42);
 }
