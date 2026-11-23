@@ -41,6 +41,12 @@
 //! first frame over the whole raster, linear sRGB through a declared X-Trans
 //! response. sRGB black reads [`BLACK`], white [`WHITE`]; no optical or
 //! spectral calibration is claimed. The tile phase at the buffer origin is
+//! The line count is the low half of +0x08: X100F 2.12 live-view AF
+//! readouts (AF-S/AF-C) program 0x009402f3 there with stride 0x3000 and
+//! +0x04 = 0x061a0c00, a 755-line frame whose upper halves (148 and 1562)
+//! are not modeled; such a frame gets the scene over the whole raster at
+//! 755 lines, like a still. Stills leave both upper halves clear of the
+//! line count (4072).
 //! A caller may supply a host RGB image ([`Control::with_sensor_image`]):
 //! the read-out then writes that image, scaled to the whole raster
 //! bilinearly, through the same response and tile phase in place of
@@ -263,7 +269,11 @@ impl Control {
     }
     /// Lines of the declared sensor frame into the programmed buffer.
     fn write_frame(&self, cx: &mut Cx<'_>, r: Readout) {
-        let lines = u64::from(self.word(r.offset + READOUT_LINES));
+        // The line word holds the line count in its low half. Live-view AF
+        // readouts (X100F 2.12 AF-S/AF-C: 0x009402f3, 755 lines at stride
+        // 0x3000) also set the high half, which is not modeled; stills
+        // (4072) leave it clear.
+        let lines = u64::from(self.word(r.offset + READOUT_LINES) & 0xffff);
         let stride = u64::from(self.word(r.offset + READOUT_STRIDE));
         let destination = u64::from(self.word(r.offset + READOUT_DESTINATION));
         if !(6..=8192).contains(&lines) || !(12..=0x8000).contains(&stride) || stride & 1 != 0 {
@@ -816,6 +826,32 @@ mod tests {
             [WHITE, WHITE, WHITE, BLACK, BLACK, BLACK, WHITE, BLACK]
         );
         assert_eq!(h.ram[0x1000 + 16 * 6], 0);
+    }
+
+    #[test]
+    fn line_word_high_half_is_not_a_line_count() {
+        let mut control = Control::new(BASE)
+            .unwrap()
+            .with_readout(Readout {
+                offset: 0xc0,
+                irq: 98,
+                ticks: 10,
+                frame_period: None,
+            })
+            .unwrap()
+            .with_sensor_frame(SENSOR_PROFILE)
+            .unwrap();
+        let mut h = TestHost::new();
+        let unit = BASE + 0xc0;
+        write(&mut control, &mut h, unit + READOUT_LINES, 0x0094_0006);
+        write(&mut control, &mut h, unit + READOUT_DESTINATION, 0x1000);
+        write(&mut control, &mut h, unit + READOUT_STRIDE, 16);
+        write(&mut control, &mut h, unit + READOUT_ENABLE, 1);
+        write(&mut control, &mut h, unit, 1);
+        advance(&mut control, &mut h, 10);
+        assert_eq!(read(&mut control, &mut h, unit + READOUT_STATUS), u64::from(READOUT_DONE));
+        assert_ne!(&h.ram[0x1000 + 16 * 5..0x1000 + 16 * 6], &[0; 16]);
+        assert_eq!(&h.ram[0x1000 + 16 * 6..0x1000 + 16 * 7], &[0; 16]);
     }
 
     #[test]
