@@ -10,7 +10,11 @@
 //! +0x70 and +0x88. The section 6 USB start-up 0x15274f0 sets +0x100 bit 5,
 //! clears +0x118 bit 13 and +0x110 bit 2, then drives +0x10c bit 0 low and
 //! high again before it programs the DWC3. What those bits gate is not
-//! modeled.
+//! modeled. X100F 2.12 brings up its phase-AF processing unit at 0xfffe0000
+//! (0x152c098, on the first AF-S/AF-C half-press) by read-modify-write of
+//! +0xc4 bits 0/12 (0x152c86c) and bit 4 (0x152c95c), +0x24 bit 12
+//! (0x152c7fc) and +0x2c4 bit 5 (0x152c834), and stores the program address
+//! of the unit at +0xcc (0x152c8ac); these words read back too.
 //!
 //! +0x08 holds the polarity of the sixteen external interrupt lines: bit n
 //! set inverts line n (0xc694d4). Line n is interrupt 151 + n (0xc5cfd4 maps
@@ -29,8 +33,9 @@ use std::sync::{Arc, Mutex};
 
 /// Register window size in bytes.
 pub const WINDOW: u64 = 0x1000;
-const WORDS: [u64; 12] = [
-    0x08, 0x14, 0x1c, 0x20, 0x6c, 0x70, 0x88, 0x9c, 0x100, 0x10c, 0x110, 0x118,
+const WORDS: [u64; 16] = [
+    0x08, 0x14, 0x1c, 0x20, 0x24, 0x6c, 0x70, 0x88, 0x9c, 0xc4, 0xcc, 0x100, 0x10c, 0x110, 0x118,
+    0x2c4,
 ];
 const SD_RESETS: u64 = 0x1c;
 const SD_CHANNELS: usize = 3;
