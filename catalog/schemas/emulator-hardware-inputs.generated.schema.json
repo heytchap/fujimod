@@ -1177,6 +1177,15 @@
           ],
           "type": "array"
         },
+        "count_channel": {
+          "description": "Timer channel counting the driver's step output (one pulse per two\nmicrosteps), if wired.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "done_line": {
           "description": "External interrupt line of the move-done output.",
           "format": "uint64",
