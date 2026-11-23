@@ -30,8 +30,17 @@
 //! declared position; the start position, the threshold and the microstep
 //! time are declared inputs, not measurements.
 //!
-//! The driver chip also feeds a step count into timer channel 9 (counter id
-//! 8, mode 0xd); that count is not modeled and reads its held value.
+//! The driver chip also feeds its step output into timer channel 9
+//! (counter id 8, mode 0xd, [`FocusPort::with_step_output`]): one pulse per
+//! two microsteps, the unit of the focus task's own move ring (0xd2014c
+//! queues n for a word of 2n microsteps). The task zeroes the channel at
+//! the start of each operation (0xd215e4) and reads it as a signed 16-bit
+//! magnitude that it negates for the reverse direction (0xd21660): at the
+//! home-sensor edge (0xd216dc, op 9) for the position of the edge within the
+//! operation, and after each completed move (0xd21c5c) for the motor phase.
+//! Without the count the edge always reads 0, so a re-home that starts far
+//! from the sensor (the return from a playback park) ends the lens far from
+//! where the task believes it is, and the next shot raises FOCUS ERROR.
 use crate::resets::{ExternalLines, FIRST_LINE_IRQ, LINES};
 use crate::serial::DiscoveryPort;
 use fujimod_emulator_devices::{Cx, Device};
@@ -39,6 +48,8 @@ use fujimod_emulator_ip::socionext::gpio::SharedPins;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const SEND: u64 = 0x60;
 /// Moves the driver accepts ahead of the one it is running.
@@ -91,6 +102,9 @@ struct State {
     step_at: Option<u64>,
     release_at: Option<u64>,
     moves: u64,
+    /// Microsteps taken in either direction since reset.
+    #[serde(default)]
+    microsteps: u64,
 }
 pub struct FocusPort {
     port: DiscoveryPort,
@@ -100,6 +114,8 @@ pub struct FocusPort {
     pins: SharedPins,
     lines: ExternalLines,
     state: State,
+    /// Step output pulses since reset, as a counter input reads them.
+    step_output: Option<Arc<AtomicU64>>,
 }
 impl FocusPort {
     pub fn new(
@@ -138,9 +154,21 @@ impl FocusPort {
                 position: geometry.start,
                 ..State::default()
             },
+            step_output: None,
         };
         model.set_sensor();
         Ok(model)
+    }
+    /// Wire the step output (one pulse per two microsteps) to a counter.
+    pub fn with_step_output(mut self, output: Arc<AtomicU64>) -> Self {
+        self.step_output = Some(output);
+        self.publish();
+        self
+    }
+    fn publish(&self) {
+        if let Some(output) = &self.step_output {
+            output.store(self.state.microsteps / 2, Ordering::Relaxed);
+        }
     }
     fn selected(&self) -> bool {
         let (bank, pin) = self.wiring.select;
@@ -183,6 +211,8 @@ impl FocusPort {
         head.remaining -= 1;
         self.state.position += if head.reverse { -1 } else { 1 };
         let finished = head.remaining == 0;
+        self.state.microsteps += 1;
+        self.publish();
         if self.set_sensor() {
             self.lines.update(cx);
         }
@@ -243,6 +273,7 @@ impl Device for FocusPort {
         self.port.restore(&value["port"])?;
         self.state = state;
         self.set_sensor();
+        self.publish();
         Ok(())
     }
     /// The port is a child.
@@ -270,6 +301,7 @@ impl Device for FocusPort {
         self.port.restore_checkpoint(&saved.children()[0])?;
         self.state = saved.decode(self.name())?;
         self.set_sensor();
+        self.publish();
         Ok(())
     }
     fn fingerprint(&self) -> Result<Value, String> {
@@ -324,6 +356,28 @@ mod tests {
             gates.external_lines(),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn step_output_pulses_once_per_two_microsteps_in_either_direction() {
+        let pins = Pins::new([0xffff; 16]);
+        let mut gpio = Gpio::new(GPIO, pins.clone()).unwrap();
+        let output = Arc::new(AtomicU64::new(7));
+        let mut f = focus(pins.clone()).with_step_output(output.clone());
+        let mut h = TestHost::new();
+        assert_eq!(output.load(Ordering::Relaxed), 0);
+        write(&mut gpio, &mut h, GPIO + 0x280, 0x0100_0000);
+        write(&mut f, &mut h, PORT + 0x60, 0x2806);
+        write(&mut f, &mut h, PORT + 0x60, 0x2c04);
+        advance(&mut f, &mut h, 30);
+        assert_eq!(output.load(Ordering::Relaxed), 1);
+        advance(&mut f, &mut h, 100);
+        assert_eq!(f.state.position, 2);
+        assert_eq!(output.load(Ordering::Relaxed), 5);
+        let saved = f.checkpoint().unwrap();
+        let mut g = focus(pins.clone()).with_step_output(Arc::new(AtomicU64::new(0)));
+        g.restore_checkpoint(&saved).unwrap();
+        assert_eq!(g.step_output.as_ref().unwrap().load(Ordering::Relaxed), 5);
     }
 
     #[test]

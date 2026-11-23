@@ -20,6 +20,14 @@
 //! no expiries; reads return the held count, which for reload 0 is also the
 //! count the tick law gives.
 //!
+//! A held channel can count a declared input instead
+//! ([`TickTimers::with_inputs`]): while it runs, each input pulse adds one
+//! to its count. X100F 2.12 counts the focus driver's step output on
+//! channel 9 that way: it starts the channel from count 0 (reload
+//! 0xffffffff) and reads the count as a 16-bit magnitude, negating it itself
+//! for the reverse direction (0xd21660), so the count goes up. Pulses while
+//! the channel is stopped are not counted.
+//!
 //! A channel can also drive a declared external interrupt line with its PWM
 //! output ([`TickTimers::with_outputs`]): every expiry of the running channel
 //! is one pulse on line `151 + line`. X100F 2.12 counts its iris steps that
@@ -50,6 +58,9 @@ pub struct TickTimers {
     /// Interrupt of the external line each channel's PWM output drives.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     outputs: Vec<(usize, usize)>,
+    /// Channels counting a declared input, with the input total they saw last.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    inputs: Vec<(usize, u64)>,
 }
 
 impl TickTimers {
@@ -66,7 +77,33 @@ impl TickTimers {
             configuration: vec![0; CHANNELS],
             retained: vec![[0; 2]; CHANNELS],
             outputs: Vec::new(),
+            inputs: Vec::new(),
         })
+    }
+    /// Count a declared pulse input on these channels while they are held.
+    pub fn with_inputs(mut self, channels: &[usize]) -> Result<Self, String> {
+        let mut inputs: Vec<(usize, u64)> = Vec::new();
+        for &channel in channels {
+            if channel >= CHANNELS || inputs.iter().any(|&(c, _)| c == channel) {
+                return Err("Invalid X-Processor Pro timer input".into());
+            }
+            inputs.push((channel, 0));
+        }
+        inputs.sort_unstable();
+        self.inputs = inputs;
+        Ok(self)
+    }
+    /// Bring the input channels up to `total` pulses of their input: a held,
+    /// running channel counts the pulses since it last saw the input.
+    pub fn count_inputs(&mut self, total: u64) {
+        for (channel, seen) in &mut self.inputs {
+            let delta = total.wrapping_sub(*seen);
+            *seen = total;
+            let c = &mut self.counters[*channel];
+            if self.configuration[*channel] & HELD_MODE != 0 && c.enabled {
+                c.value = c.value.wrapping_add(delta as u32);
+            }
+        }
     }
     /// Wire PWM outputs to external interrupt lines, as channel and line.
     pub fn with_outputs(mut self, outputs: &[(usize, usize)]) -> Result<Self, String> {
@@ -104,6 +141,8 @@ impl TickTimers {
     pub fn check(&self, state: &Self) -> Result<(), String> {
         if state.irqs != self.irqs
             || state.outputs != self.outputs
+            || state.inputs.len() != self.inputs.len()
+            || state.inputs.iter().zip(&self.inputs).any(|(a, b)| a.0 != b.0)
             || state.counters.len() != CHANNELS
             || state.configuration.len() != CHANNELS
             || state.retained.len() != CHANNELS
@@ -305,6 +344,30 @@ mod tests {
         );
         assert!(t.access(110, WINDOW, 4, false, 0).is_err());
         assert!(TickTimers::new(&[(16, 63)]).is_err());
+    }
+
+    #[test]
+    fn an_input_channel_counts_pulses_up_only_while_it_runs() {
+        let mut t = TickTimers::new(&[]).unwrap().with_inputs(&[9]).unwrap();
+        t.access(0, 0x34, 4, true, 0xd).unwrap();
+        t.count_inputs(5);
+        t.access(0, 0x190, 4, true, 0).unwrap();
+        t.access(0, 0x194, 4, true, 0xffff_ffff).unwrap();
+        t.count_inputs(9);
+        assert_eq!(t.access(0, 0x190, 4, false, 0).unwrap(), 0);
+        t.access(0, 0, 4, true, 0xfdff_0200).unwrap();
+        t.count_inputs(12);
+        assert_eq!(t.access(10, 0x190, 4, false, 0).unwrap(), 3);
+        assert_eq!(t.next_event_tick(10), None);
+        let mut resumed = TickTimers::new(&[]).unwrap().with_inputs(&[9]).unwrap();
+        resumed.restore(&t.save()).unwrap();
+        resumed.count_inputs(14);
+        assert_eq!(resumed.access(10, 0x190, 4, false, 0).unwrap(), 5);
+        assert!(TickTimers::new(&[]).unwrap().restore(&t.save()).is_err());
+        t.access(20, 0, 4, true, 0xfdff_0000).unwrap();
+        t.count_inputs(20);
+        assert_eq!(t.access(20, 0x190, 4, false, 0).unwrap(), 3);
+        assert!(TickTimers::new(&[]).unwrap().with_inputs(&[16]).is_err());
     }
 
     #[test]

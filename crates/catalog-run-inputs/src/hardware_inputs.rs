@@ -446,6 +446,10 @@ pub struct FocusMotorInput {
     pub step_ticks: u64,
     /// Ticks the done interrupt stays raised after a move.
     pub pulse_ticks: u64,
+    /// Timer channel counting the driver's step output (one pulse per two
+    /// microsteps), if wired.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count_channel: Option<u64>,
 }
 
 /// Keys whose GPIO inputs also reach external interrupt lines.

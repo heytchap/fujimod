@@ -395,6 +395,9 @@ pub enum Model {
         sensor_from: i64,
         step_ticks: u64,
         pulse_ticks: u64,
+        /// Timer channel counting the driver's step output.
+        #[serde(default)]
+        count_channel: Option<usize>,
     },
     /// Shutter motor and sensors on the GPIO banks; follows the GPIO node.
     Shutter {
@@ -447,6 +450,8 @@ impl pl330::Source for Source {
 struct Timers {
     base: u64,
     model: timer::TickTimers,
+    // Pulse input of the counting channels (the focus driver's step output).
+    input: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
     // Earliest pending event; later expiries wait for it to re-arm, so
     // register traffic does not queue one event per access.
     scheduled: Option<u64>,
@@ -462,6 +467,12 @@ struct Timers {
 /// re-check or timer access, and its pending latch is the same either way.
 const QUIET_RECHECK_TICKS: u64 = 48_000;
 impl Timers {
+    fn count_input(&mut self) {
+        if let Some(input) = &self.input {
+            self.model
+                .count_inputs(input.load(std::sync::atomic::Ordering::Relaxed));
+        }
+    }
     fn next_tick(&self) -> Option<u64> {
         self.model
             .next_event_tick_quiet(self.quiet, self.checked.saturating_add(QUIET_RECHECK_TICKS))
@@ -489,6 +500,7 @@ impl Device for Timers {
     }
     fn read(&mut self, cx: &mut Cx<'_>, address: u64, size: u8) -> u64 {
         self.advance(cx);
+        self.count_input();
         match self.model.access(
             cx.now(),
             (address - self.base) as u32,
@@ -505,6 +517,7 @@ impl Device for Timers {
     }
     fn write(&mut self, cx: &mut Cx<'_>, address: u64, size: u8, value: u64) {
         self.advance(cx);
+        self.count_input();
         if let Err(e) = self.model.access(
             cx.now(),
             (address - self.base) as u32,
@@ -644,6 +657,15 @@ pub fn build(
     // reset/gate lines for SD and the lens, the lens link for the PL330.
     let mut pins = None;
     let mut gates: Option<(Vec<resets::ResetPulses>, resets::ExternalLines)> = None;
+    // The focus driver's step output, counted by a timer channel.
+    let step_count = spec.nodes.iter().find_map(|n| match n.model {
+        Model::FocusPort {
+            count_channel: Some(channel),
+            ..
+        } => Some(channel),
+        _ => None,
+    });
+    let step_output = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
     let lens_link = spec
         .nodes
         .iter()
@@ -852,7 +874,10 @@ pub fn build(
                 timer::WINDOW.into(),
                 Box::new(Timers {
                     base,
-                    model: timer::TickTimers::new(&routes)?.with_outputs(&outputs)?,
+                    model: timer::TickTimers::new(&routes)?
+                        .with_outputs(&outputs)?
+                        .with_inputs(step_count.as_slice())?,
+                    input: step_count.map(|_| step_output.clone()),
                     scheduled: None,
                     quiet: 0,
                     checked: 0,
@@ -1349,9 +1374,10 @@ pub fn build(
                 sensor_from,
                 step_ticks,
                 pulse_ticks,
+                count_channel,
             } => {
                 let (_, lines) = gates.as_ref().ok_or("The focus driver follows the reset gates")?;
-                let model = focus::FocusPort::new(
+                let mut model = focus::FocusPort::new(
                     serial_port(base, peer)?,
                     focus::Wiring {
                         base,
@@ -1371,6 +1397,9 @@ pub fn build(
                     pins.clone().ok_or("The focus driver follows the GPIO bank")?,
                     lines.clone(),
                 )?;
+                if count_channel.is_some() {
+                    model = model.with_step_output(step_output.clone());
+                }
                 devices.register(base, serial::REGISTERS, Box::new(model))?
             }
             Model::Shutter {
@@ -1819,6 +1848,7 @@ mod tests {
         let mut timers = Timers {
             base,
             model: timer::TickTimers::new(&[(0, 48), (1, 49)]).unwrap(),
+            input: None,
             scheduled: None,
             quiet: 0,
             checked: 0,
@@ -1841,6 +1871,7 @@ mod tests {
         let mut fresh = Timers {
             base,
             model: timer::TickTimers::new(&[(0, 48), (1, 49)]).unwrap(),
+            input: None,
             scheduled: None,
             quiet: 0,
             checked: 0,
@@ -1850,6 +1881,7 @@ mod tests {
         let mut miswired = Timers {
             base,
             model: timer::TickTimers::new(&[(0, 50)]).unwrap(),
+            input: None,
             scheduled: None,
             quiet: 0,
             checked: 0,

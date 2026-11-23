@@ -904,6 +904,7 @@ fn nodes(
                 "sensor": focus.sensor, "sensor_line": focus.sensor_line,
                 "start": focus.start, "sensor_from": focus.sensor_from,
                 "step_ticks": focus.step_ticks, "pulse_ticks": focus.pulse_ticks,
+                "count_channel": focus.count_channel,
             }),
         );
     }
