@@ -42,8 +42,20 @@ const GATES: u64 = 0xfff4_aa20;
 const READY: u32 = 1 << 16;
 const RUN: u32 = 1;
 const HALT: u32 = 1 << 3;
-/// Command words 0xfa000040.., copied with any access size.
-const MAILBOX: std::ops::Range<u64> = 0x40..0x58;
+/// Command words 0xfa000040.., copied with any access size (the driver's
+/// memcpy stores 8-byte pairs, then single bytes).
+///
+/// The XP4 driver copies a command with memcpy(0xfa000040, cmd, len)
+/// (X-E4 2.01 0x11cc47c, X-Pro3 2.00 0x1095cc8) from one issuer (X-E4
+/// 0x11cb2c8, X-Pro3 0x1094e7c). Its callers pass constant lengths 0x18,
+/// 0x1c, 0x20, 0x24 and 0x28 on both bodies, and 0x5c on the X-E4 (the five
+/// callers at 0x11cbcfc..0x11cbfac). 0x5c is the largest, so the window
+/// ends at 0x40 + 0x5c. It was 0x18 (the X-T3 border-strip command); the
+/// X-E4's 0x1c-byte commands (callers 0x11cb7ac, 0x11cb8e8, 0x11cb990,
+/// 0x11cbb8c) stored their 25th byte at 0xfa000058 and stopped the run
+/// ("Unsupported MMIO 0xfa000058 at 0x128c394", memcpy's tail-byte store),
+/// e.g. when a CINESTILL (Kelvin WB) film or recipe is applied.
+const MAILBOX: std::ops::Range<u64> = 0x40..0x9c;
 
 /// Words outside the control page and the bits the driver may set.
 fn outside(address: u64) -> Option<u32> {
@@ -311,12 +323,43 @@ mod tests {
     }
 
     #[test]
+    fn the_mailbox_takes_the_driver_command_lengths_the_way_its_memcpy_stores_them() {
+        // The driver's memcpy to the 8-aligned 0xfa000040 stores 8-byte pairs, then the
+        // tail bytes: 0x1c = 3 pairs + 4 bytes (the first tail byte at 0xfa000058), and
+        // 0x5c, the largest length a caller passes (X-E4 2.01).
+        for len in [0x18u64, 0x1c, 0x20, 0x24, 0x28, 0x5c] {
+            let mut d = Dsp::new(IRQ, 30).unwrap();
+            let mut h = RecordingHost::default();
+            let mut cx = Cx::new(&mut h, 0, 0, 0);
+            let pairs = len / 8 * 8;
+            for o in (0..pairs).step_by(8) {
+                d.write(&mut cx, CONTROL + 0x40 + o, 8, 0x0807_0605_0403_0201 + o);
+            }
+            for o in pairs..len {
+                d.write(&mut cx, CONTROL + 0x40 + o, 1, o & 0xff);
+            }
+            assert!(cx.refusal().is_none(), "{len:#x}");
+            let last = d.read(&mut cx, CONTROL + 0x40 + len - 1, 1);
+            assert!(cx.refusal().is_none(), "{len:#x}");
+            if len > pairs {
+                assert_eq!(last, (len - 1) & 0xff);
+            }
+        }
+        // One byte past the largest command is not the mailbox.
+        let mut d = Dsp::new(IRQ, 30).unwrap();
+        let mut h = RecordingHost::default();
+        let mut cx = Cx::new(&mut h, 0, 0, 0);
+        d.write(&mut cx, CONTROL + 0x9c, 1, 0);
+        assert!(cx.refusal().is_some());
+    }
+
+    #[test]
     fn undeclared_words_and_bits_refuse() {
         let mut d = Dsp::new(IRQ, 30).unwrap();
         let mut h = RecordingHost::default();
         for (a, v) in [
             (CONTROL + 0x04, 0),
-            (CONTROL + 0x60, 0),
+            (CONTROL + 0xa0, 0),
             (CONTROL, 2),
             (CLOCK[0], 0x10000),
             (SYSTEM, 0x10),
