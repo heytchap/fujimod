@@ -62,8 +62,8 @@ impl Session {
         }
         let state = unsafe { &*c.state.get() };
         if state.failure.is_some() || state.discovery.enabled || state.driver_guard.is_some()
-            || state.recorder.is_some() || state.memory_watch.is_some() || state.pc_trace.is_some()
-            || !state.callee_stubs.is_empty() || state.cache_dirty || state.remap_pending
+            || state.recorder.is_some() || state.memory_watch.is_some()
+            || state.cache_dirty || state.remap_pending
             || state.redirected.is_some() || state.counted_core.is_some()
             || state.waiting.iter().enumerate().any(|(other, w)| other != core && *w == 0)
             || quantum < SLICE.len()
@@ -248,8 +248,8 @@ impl Session {
         };
         let state = unsafe { &*c.state.get() };
         if state.failure.is_some() || state.discovery.enabled || state.driver_guard.is_some()
-            || state.recorder.is_some() || state.memory_watch.is_some() || state.pc_trace.is_some()
-            || !state.callee_stubs.is_empty() || state.cache_dirty || state.remap_pending
+            || state.recorder.is_some() || state.memory_watch.is_some()
+            || state.cache_dirty || state.remap_pending
             || state.redirected.is_some() || state.counted_core.is_some()
         {
             return Ok(false);

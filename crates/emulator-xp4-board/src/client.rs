@@ -129,7 +129,7 @@ impl Session {
                 .unwrap_or(runnable[0]);
             self.next_core.set((core + 1) % self.inner.cpus.len());
             self.inner.set_runnable(runnable.len())?;
-            if runnable.len() == 1 && self.exact_rom_loops(core, quantum, target, until)? {
+            if runnable.len() == 1 && self.exact_rom_loops(core, quantum, target, None)? {
                 continue;
             }
             let budget = quantum.min(usize::try_from(remaining).unwrap_or(usize::MAX));
