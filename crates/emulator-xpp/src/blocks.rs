@@ -759,6 +759,13 @@ impl Block {
                 )
             }
         };
+        // A develop with no destination (address 0, stride 0) drops its output.
+        if destination == 0
+            && destination_stride == 0
+            && matches!(self.work, Some(Work::Develop { .. }))
+        {
+            return Ok(());
+        }
         if let Some(row) = rows.first().filter(|row| row.len() > destination_stride) {
             return Err(format!(
                 "Still picture line of {} bytes wider than its destination stride {destination_stride} ({} lines to {destination:#x})",
@@ -2091,6 +2098,36 @@ mod tests {
         engine.advance(&mut cx);
         assert_eq!(cx.refusal(), Some("Unmodeled still RAW output geometry"));
         assert_eq!(engine.state.jobs, 1);
+    }
+
+    #[test]
+    fn a_development_job_without_a_destination_drops_its_output() {
+        use fujimod_emulator_devices::test_host::advance;
+        let mut h = TestHost::new();
+        let job = Job {
+            start: (4, 1),
+            status: None,
+            stop: Some((0, 1)),
+            irq: 130,
+            ticks: 10,
+        };
+        let gray = crate::imaging::BLACK + (crate::imaging::WHITE - crate::imaging::BLACK) / 5;
+        h.ram[0x1000..0x1000 + 32 * 12].copy_from_slice(&gray.to_le_bytes().repeat(16 * 12));
+        h.ram[..0x400].fill(0x5a);
+        let mut engine = Block::new(0xfff98000, 0x1000, vec![(0, 1)], None)
+            .unwrap()
+            .with_job(job)
+            .unwrap()
+            .with_work(Work::Develop { phase: (2, 2) })
+            .unwrap();
+        // Destination address 0 and stride 0, as a RAW+JPEG still's second develop.
+        for (offset, value) in [(0x08, 0x1000), (0x0c, 16), (0x14, 0xb_000b), (0x1c, 0), (0x20, 0)] {
+            write(&mut engine, &mut h, 0xfff98000 + offset, value);
+        }
+        write(&mut engine, &mut h, 0xfff98004, 1);
+        advance(&mut engine, &mut h, 10);
+        assert_eq!(engine.state.status, 1);
+        assert!(h.ram[..0x400].iter().all(|&b| b == 0x5a));
     }
 
     #[test]
