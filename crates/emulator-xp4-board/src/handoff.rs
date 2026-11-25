@@ -80,17 +80,17 @@ impl Session {
 
 impl Cluster {
     fn switch_to_counted(&self) -> Result<(), String> {
-        self.maintenance.ready(&self.cpus[..])?;
+        self.maintenance.ready(&self.cpus[..]).map_err(|e| format!("ready: {e}"))?;
         let portable: Vec<std::sync::Arc<[u8]>> =
-            self.maintenance.portable(&self.cpus[..])?.into_iter().map(std::sync::Arc::from).collect();
+            self.maintenance.portable(&self.cpus[..]).map_err(|e| format!("portable: {e}"))?.into_iter().map(std::sync::Arc::from).collect();
         let cores = self.cpus.len();
         let translation_cache_size_bytes =
-            fujimod_emulator::board::factory::translation_cache_size_bytes(cores)?;
-        let library = Library::linked()?;
+            fujimod_emulator::board::factory::translation_cache_size_bytes(cores).map_err(|e| format!("tc size: {e}"))?;
+        let library = Library::linked().map_err(|e| format!("library: {e}"))?;
         let cpus = (0..cores)
             .map(|_| -> Result<counted::Processor, String> {
-                let raw = library.open(cpu::Model::CortexA7, translation_cache_size_bytes)?;
-                let core = aprofile::Core::new(raw, fujimod_emulator_cpu_unicorn::memory::Memory::default())?;
+                let raw = library.open(cpu::Model::CortexA7, translation_cache_size_bytes).map_err(|e| format!("open counted engine (tc {translation_cache_size_bytes}): {e}"))?;
+                let core = aprofile::Core::new(raw, fujimod_emulator_cpu_unicorn::memory::Memory::default()).map_err(|e| format!("aprofile core: {e}"))?;
                 core.set_owner_exclusives(true)?;
                 core.set_owner_interrupts(true)?;
                 core.set_owner_aborts(true)?;
@@ -98,12 +98,12 @@ impl Cluster {
                 Ok(counted::Processor::Counted(core))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let maintenance = maintenance::Maintenance::new(&cpus[..])?;
+        let maintenance = maintenance::Maintenance::new(&cpus[..]).map_err(|e| format!("maintenance new: {e}"))?;
         for core in 0..cores {
-            self.attach_counted(&cpus[core], core)?;
+            self.attach_counted(&cpus[core], core).map_err(|e| format!("attach core{core}: {e}"))?;
         }
-        let processors = maintenance.import_portable(&cpus[..], &portable)?;
-        maintenance.restore_portable(&cpus[..], &processors)?;
+        let processors = maintenance.import_portable(&cpus[..], &portable).map_err(|e| format!("import: {e}"))?;
+        maintenance.restore_portable(&cpus[..], &processors).map_err(|e| format!("restore: {e}"))?;
         let state = unsafe { &mut *self.state.get() };
         for &(physical, size) in state.exclusive.iter().flatten() {
             for cpu in &cpus {
@@ -139,15 +139,15 @@ impl Cluster {
     fn attach_counted(&self, cpu: &counted::Processor, core: usize) -> Result<(), String> {
         let ram_size = self.ram.len();
         let ram = NonNull::new(self.ram.as_ptr()).unwrap();
-        unsafe { cpu.map_backing(0, ram_size, 7, ram) }?;
+        unsafe { cpu.map_backing(0, ram_size, 7, ram) }.map_err(|e| format!("map ram {ram_size:#x}: {e}"))?;
         if let Some(alias) = self.dram_alias {
-            unsafe { cpu.map_physical(alias, 0, ram_size, 7, ram) }?;
+            unsafe { cpu.map_physical(alias, 0, ram_size, 7, ram) }.map_err(|e| format!("map alias {alias:#x}: {e}"))?;
         }
         for window in &self.memory {
             unsafe {
                 cpu.map_backing(window.base, window.data.len(), window.permissions,
                     NonNull::new(window.data.as_ptr()).unwrap())
-            }?;
+            }.map_err(|e| format!("map window {:#x}+{:#x}: {e}", window.base, window.data.len()))?;
         }
         let data = (&*self.hooks[core] as *const Hook).cast_mut().cast();
         for &label in &self.labels {
@@ -193,7 +193,7 @@ impl Cluster {
                     callback: counted::device_marker, data, read: true, write: true,
                     range: HookRange::Inclusive { begin, end },
                 })
-            }?;
+            }.map_err(|e| format!("device hook {begin:#x}..{end:#x}: {e}"))?;
         }
         let state = unsafe { &*self.state.get() };
         for (&page, hooks) in &state.pages {
