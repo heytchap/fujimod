@@ -148,9 +148,9 @@ pub fn film(
     if (0x300..0x318).step_by(4).all(|o| live(o) == 0) {
         return Err("Still development before the color unit was programmed".into());
     }
-    if still.is_some() && (0x21c..0x2cc).step_by(4).all(|o| still_word(o) == 0) {
-        return Err("Still development before the still tone unit was programmed".into());
-    }
+    // An unprogrammed still tone unit (a RAW+JPEG still, or a run before the
+    // unit is set up) develops with the live-view film law instead.
+    let still = still.filter(|_| (0x21c..0x2cc).step_by(4).any(|o| still_word(o) != 0));
     let mut film = Film::default();
     let word = |x70: u64| match still.and_then(|_| still_offset(x70)) {
         Some(o) => still_word(o),
@@ -1105,6 +1105,25 @@ pub(crate) mod tests {
         let red = film.develop([16383, 0, 0]);
         assert!(red[2] > 200 && red[1] < 128, "{red:?}");
         assert!(super::film(None, &BTreeMap::new()).is_err());
+    }
+
+    #[test]
+    fn an_unprogrammed_still_tone_unit_falls_back_to_the_live_view_law() {
+        let live = provia();
+        let input = [6000, 3000, 2000];
+        let fallback = film(Some(&BTreeMap::new()), &live).unwrap();
+        assert_eq!(
+            fallback.develop(input),
+            film(None, &live).unwrap().develop(input)
+        );
+        // Still words that are all zero are unprogrammed too.
+        let zeros: BTreeMap<u64, u32> = (0x21c..0x2cc).step_by(4).map(|o| (o, 0)).collect();
+        assert_eq!(
+            film(Some(&zeros), &live).unwrap().develop(input),
+            fallback.develop(input)
+        );
+        // An unprogrammed color unit still refuses.
+        assert!(film(Some(&still()), &BTreeMap::new()).is_err());
     }
 
     #[test]
