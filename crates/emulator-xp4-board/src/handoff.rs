@@ -21,6 +21,40 @@ pub(super) fn after_rom_requested() -> bool {
     std::env::var_os("FUJIMOD_XP4_COUNTED_AFTER_ROM").is_none_or(|v| v != "0")
 }
 
+/// The boot ROM's secondary-core holding pen (XP4 ROM ff80, same image on
+/// X-E4 and X-Pro3): `wfi` at 0xfff00294, then ARM code that reads MPIDR,
+/// stores the core's release words and leaves with `ldr pc, [pc, #0x80]`
+/// (0xfff002f8), or parks core 0's path in `wfi; b .` (0xfff00324). No Thumb
+/// code and no PMU read, so counted execution runs it exactly as the hook
+/// does. A secondary core halted in that `wfi` (PC = 0xfff00298, waiting = 1)
+/// therefore does not hold the board in exact mode while core 0 runs the
+/// card's ffinit (on X-Pro3 2.00 its ffboot CRC is ~250M instructions).
+/// Every pen word is verified; `FUJIMOD_XP4_HANDOFF_PEN=0` disables.
+const PEN: (u32, [u32; 28]) = (0xfff0_0294, [
+    0xe320f003, 0xee100fb0, 0xe2100003, 0xe3500001, 0x0a000004, 0xe3500002, 0x0a000006,
+    0xe3500003, 0x0a000008, 0xea000013, 0xe59f10a0, 0xe59f00a0, 0xe5810000, 0xea000007,
+    0xe59f1098, 0xe59f0098, 0xe5810000, 0xea000003, 0xe59f1090, 0xe59f0090, 0xe5810000,
+    0xeaffffff, 0xe59f1088, 0xe5910000, 0xe5810000, 0xe59ff080, 0xe320f000, 0xe320f000,
+]);
+const PEN_TAIL: (u32, [u32; 8]) = (0xfff0_030c, [
+    0xe59f1034, 0xe3a00000, 0xe5810000, 0xe59f1030, 0xe3000bad, 0xe5810000, 0xe320f003, 0xeafffffe,
+]);
+fn parked_in_pen(c: &Cluster, core: usize, pc: u32, waiting: u8) -> Result<bool, String> {
+    if pc != PEN.0 + 4 || waiting != 1
+        || std::env::var_os("FUJIMOD_XP4_HANDOFF_PEN").is_some_and(|v| v == "0")
+    {
+        return Ok(false);
+    }
+    for (base, words) in [(PEN.0, &PEN.1[..]), (PEN_TAIL.0, &PEN_TAIL.1[..])] {
+        for (i, &want) in words.iter().enumerate() {
+            if c.word(core, u64::from(base) + 4 * i as u64)? != want {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
 /// A board-owned value replaced only by the handoff, at a boundary where no
 /// reference into it is live (every processor stopped, no callback running).
 pub(super) struct Swap<T>(UnsafeCell<T>);
@@ -57,12 +91,15 @@ impl Session {
             return Ok(());
         }
         c.healthy()?;
+        let state = unsafe { &*c.state.get() };
         for core in 0..c.cpus.len() {
-            if c.reg(core, arm::CPSR)? & 0x20 != 0 || ROM.contains(&c.reg(core, arm::PC)?) {
+            let pc = c.reg(core, arm::PC)?;
+            if c.reg(core, arm::CPSR)? & 0x20 != 0
+                || ROM.contains(&pc) && !parked_in_pen(c, core, pc, state.waiting[core])?
+            {
                 return Ok(());
             }
         }
-        let state = unsafe { &*c.state.get() };
         if state.discovery.enabled || state.driver_guard.is_some() || state.recorder.is_some()
             || state.memory_watch.is_some()
             || state.redirected.is_some() || state.counted_core.is_some() || state.low_alias.is_some()
