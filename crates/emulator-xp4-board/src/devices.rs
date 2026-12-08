@@ -1640,6 +1640,7 @@ impl Devices {
         erased_ranges: Vec<storage::ErasedRange>,
         audio: Option<storage::AudioPacing>,
         linked: Vec<usize>,
+        fixed_sinks: Vec<u32>,
         panel: Option<fujimod_emulator_xp4_storage::dotlcd::Config>,
     ) -> Result<Self, String> {
         let routes: [u32; 16] = routes
@@ -1684,6 +1685,7 @@ impl Devices {
         let mut dma = DmaController::new(port.clone(), routes)
             .with_audio(audio)?
             .with_linked(linked)?
+            .with_fixed_sinks(fixed_sinks)?
             .with_serial_links(serial_links.clone());
         let panel = panel
             .map(fujimod_emulator_xp4_storage::dotlcd::DotLcd::new)

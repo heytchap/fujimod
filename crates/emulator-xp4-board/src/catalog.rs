@@ -601,6 +601,12 @@ impl Catalog {
         if let Some(channels) = board["xp4_storage_dma_linked"]["channels"].as_array() {
             out.insert("storage_dma_linked".into(), json!(channels));
         }
+        if let Some(sinks) = board["dma_fixed_sinks"].as_array().filter(|s| !s.is_empty()) {
+            out.insert(
+                "storage_dma_fixed_sinks".into(),
+                json!(sinks.iter().map(|sink| sink["address"].clone()).collect::<Vec<_>>()),
+            );
+        }
         let cpu_tick = || {
             self.soc["clocks"]
                 .as_array()

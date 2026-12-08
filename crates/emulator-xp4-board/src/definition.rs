@@ -132,6 +132,11 @@ pub struct Definition {
     /// Absent, every channel is unchanged.
     #[serde(default)]
     pub storage_dma_linked: Vec<usize>,
+    /// Body-declared fixed-destination sinks of the XP4 storage DMA: a block
+    /// written to one of these peripheral FIFO words is discarded and the
+    /// channel completes normally. Empty, every channel is unchanged.
+    #[serde(default)]
+    pub storage_dma_fixed_sinks: Vec<u32>,
     #[serde(default)]
     pub xpp_storage: Option<XppStorage>,
     #[serde(default)]

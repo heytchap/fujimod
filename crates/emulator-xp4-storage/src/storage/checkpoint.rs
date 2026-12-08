@@ -414,6 +414,11 @@ struct DmaState {
     audio: Option<AudioPacing>,
     #[serde(default)]
     microphone_frames: Option<u64>,
+    /// Declared fixed-destination sinks; absent on every board without one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    fixed_sinks: Vec<u32>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    sunk_blocks: u64,
     /// Running serial controller exchanges; absent when none runs.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     spi_exchanges: BTreeMap<u64, SpiExchange>,
@@ -436,6 +441,8 @@ impl DmaController {
             request: self.request.clone(),
             audio: self.audio.clone(),
             microphone_frames: self.microphone().map(|_| self.microphone_frames),
+            fixed_sinks: self.fixed_sinks.clone(),
+            sunk_blocks: self.sunk_blocks,
             spi_exchanges: self.spi.clone(),
         };
         Checkpoint::encode(self.name(), &state)
@@ -475,6 +482,7 @@ impl DmaController {
         if !mode_matches
             || state.irq_routes != self.routes
             || state.audio != self.audio
+            || state.fixed_sinks != self.fixed_sinks
             || state.microphone_frames.is_some() != self.microphone().is_some()
             || state.channels.len() != 16
             || state.channels.iter().enumerate().any(|(n, c)| {
@@ -519,6 +527,7 @@ impl DmaController {
         self.validate_state(&state)?;
         self.standalone_admitted = state.assumptions_recorded.unwrap_or(false);
         self.microphone_frames = state.microphone_frames.unwrap_or(0);
+        self.sunk_blocks = state.sunk_blocks;
         self.channels = state
             .channels
             .try_into()
@@ -602,4 +611,8 @@ impl DmaController {
         }
         Ok(())
     }
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
 }

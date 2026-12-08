@@ -1456,6 +1456,18 @@ pub struct StatisticsBuffer {
     pub light_words: Vec<u32>,
 }
 
+/// A peripheral FIFO word that discards DMA blocks written to it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", schemars(rename = "ResetDmaFixedSink"))]
+pub struct DmaFixedSink {
+    /// Firmware evidence and the assumption the sink stands for.
+    pub basis: String,
+    /// Destination address of the FIFO word.
+    pub address: u64,
+}
+
 /// Storage DMA channels of the XP4 that follow a linked descriptor list
 /// (`+0x24` bit 0) the way an audio channel does, raising their interrupt at
 /// the end of the list only. Read by the board option `storage_dma_linked`.
@@ -1829,6 +1841,10 @@ pub struct HardwareReset {
     /// Declared serial flash.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub serial_flash: Option<SerialFlash>,
+    /// Declared fixed-destination DMA sinks (XP4 boards): peripheral FIFO
+    /// words a DMA block may write to although no attached part is modeled.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dma_fixed_sinks: Vec<DmaFixedSink>,
     /// Declared XP4 storage DMA channels that follow a linked descriptor list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xp4_storage_dma_linked: Option<Xp4StorageDmaLinked>,

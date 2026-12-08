@@ -1414,6 +1414,13 @@ pub struct DmaController {
     /// Declared storage channels that follow a linked descriptor list (see
     /// [`DmaController::with_linked`]).
     linked: Vec<usize>,
+    /// Body-declared fixed-destination sinks: peripheral FIFO words whose
+    /// writes leave the chip to a part this board does not model. A block to
+    /// one completes after the default throughput and raises the channel's
+    /// completion IRQ; its bytes are discarded.
+    fixed_sinks: Vec<u32>,
+    /// Blocks discarded into `fixed_sinks`.
+    sunk_blocks: u64,
     /// Frames the test microphone has delivered (see [`TestMicrophone`]).
     microphone_frames: u64,
 }
@@ -1433,6 +1440,8 @@ impl DmaController {
             request: BTreeMap::new(),
             audio: None,
             linked: Vec::new(),
+            fixed_sinks: Vec::new(),
+            sunk_blocks: 0,
             microphone_frames: 0,
         }
     }
@@ -1482,6 +1491,24 @@ impl DmaController {
         }
         self.linked = channels;
         Ok(self)
+    }
+    /// Declares fixed-destination sinks (see `fixed_sinks`); empty keeps
+    /// every channel unchanged.
+    pub fn with_fixed_sinks(mut self, sinks: Vec<u32>) -> Result<Self, String> {
+        let unique: std::collections::BTreeSet<_> = sinks.iter().collect();
+        if unique.len() != sinks.len()
+            || sinks.iter().any(|&a| u64::from(a) < PERIPHERAL_FIFOS || a & 3 != 0)
+            || (!sinks.is_empty() && self.port.is_none())
+        {
+            return Err("Invalid XP4 DMA fixed-destination sinks".into());
+        }
+        self.fixed_sinks = sinks;
+        Ok(self)
+    }
+    /// Channel `n` writes a block to a declared fixed-destination sink.
+    fn fixed_sink(&self, n: usize) -> bool {
+        let c = &self.channels[n];
+        !self.paced(n) && c.regs[0x20 / 4] & 4 != 0 && self.fixed_sinks.contains(&c.regs[0x18 / 4])
     }
     fn microphone(&self) -> Option<&TestMicrophone> {
         self.audio.as_ref().and_then(|a| a.microphone.as_ref())
@@ -1560,6 +1587,8 @@ impl DmaController {
             request: BTreeMap::new(),
             audio: None,
             linked: Vec::new(),
+            fixed_sinks: Vec::new(),
+            sunk_blocks: 0,
             microphone_frames: 0,
         })
     }
@@ -2139,6 +2168,7 @@ impl DmaController {
         let audio = self.audio(n).map(|a| a.irq_at_end);
         let listed = self.linked.contains(&n);
         let paced = self.paced(n);
+        let fixed_sink = self.fixed_sink(n);
         let c = &mut self.channels[n];
         let src = u64::from(c.regs[0x14 / 4]);
         let dst = u64::from(c.regs[0x18 / 4]);
@@ -2151,7 +2181,7 @@ impl DmaController {
         // A declared audio FIFO with nothing attached: a receive block is
         // silence, a transmit block leaves the chip.
         let silence = paced && c.regs[0x1c / 4] & 4 != 0 && src >= PERIPHERAL_FIFOS;
-        let sink = paced && c.regs[0x20 / 4] & 4 != 0 && dst >= PERIPHERAL_FIFOS;
+        let sink = (paced && c.regs[0x20 / 4] & 4 != 0 && dst >= PERIPHERAL_FIFOS) || fixed_sink;
         if sink && !size.is_multiple_of(1usize << ((c.regs[0x20 / 4] >> 16) & 3)) {
             return Err("XP4 DMA count is not a multiple of transfer width".into());
         }
@@ -2217,6 +2247,9 @@ impl DmaController {
             panel.lock().unwrap().accept(&data, src, completed_at)?;
         } else if sink {
             // The samples leave the chip.
+            if fixed_sink {
+                self.sunk_blocks += 1;
+            }
         } else if !program && c.regs[0x20 / 4] & 4 != 0 {
             if c.regs[0x1c / 4] != 0x20000 || c.regs[0x20 / 4] != 0x20004 || !size.is_multiple_of(4)
             {
@@ -2430,6 +2463,10 @@ impl Device for DmaController {
         }
         if self.microphone().is_some() {
             state["microphone_frames"] = json!(self.microphone_frames);
+        }
+        if !self.fixed_sinks.is_empty() {
+            state["fixed_sinks"] = json!(self.fixed_sinks);
+            state["sunk_blocks"] = json!(self.sunk_blocks);
         }
         if self.port.is_none() {
             state["serial_flash_peer"] = json!(false);
@@ -2752,6 +2789,20 @@ mod tests {
         write(&mut spi, &mut host, 0, DMA + 0x5024, 0x201, 0);
         let error = start_spi_channel(&mut spi, &mut host, 5).unwrap();
         assert!(error.contains("cannot link a next descriptor"), "{error}");
+    }
+
+    #[test]
+    fn declared_fixed_destination_sinks_are_checked() {
+        // Duplicates, addresses below the peripheral FIFOs and unaligned words are refused.
+        for sinks in [vec![0xfff30044, 0xfff30044], vec![0x1000], vec![0xfff30042]] {
+            assert!(audio_dma(None).unwrap().with_fixed_sinks(sinks).is_err());
+        }
+        let dma = audio_dma(None).unwrap().with_fixed_sinks(vec![0xfff30044]).unwrap();
+        assert_eq!(dma.fixed_sinks, vec![0xfff30044]);
+        // No channel is programmed to a fixed destination: nothing is a sink.
+        assert!((0..16).all(|n| !dma.fixed_sink(n)));
+        // Every board without a declaration keeps its channels.
+        assert!(audio_dma(None).unwrap().fixed_sinks.is_empty());
     }
 
     #[test]

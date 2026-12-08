@@ -42,6 +42,7 @@ pub(crate) fn build(
         storage_irq,
         storage_dma_audio,
         storage_dma_linked,
+        storage_dma_fixed_sinks,
         xpp_storage,
         xpp_serial,
         xpp_sub_cpu,
@@ -155,6 +156,9 @@ pub(crate) fn build(
     if storage_dma_audio.is_some() && storage_jedec.is_none() {
         return Err("XP4 DMA audio channels require the XP4 storage controller".into());
     }
+    if !storage_dma_fixed_sinks.is_empty() && storage_jedec.is_none() {
+        return Err("XP4 DMA fixed-destination sinks require XP4 storage DMA".into());
+    }
     if !storage_dma_linked.is_empty() && storage_jedec.is_none() {
         return Err("XP4 DMA linked channels require the XP4 storage controller".into());
     }
@@ -213,6 +217,7 @@ pub(crate) fn build(
             storage_erased_ranges,
             storage_dma_audio,
             storage_dma_linked,
+            storage_dma_fixed_sinks,
             xp4_dotlcd,
         )?;
         Some(devices)
