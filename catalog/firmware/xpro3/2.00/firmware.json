@@ -8,8 +8,8 @@
     "kind": "loader"
   },
   "dram_address_space": {
-    "limit_bytes": 1073741824,
-    "basis": "Synthetic 1 GiB software address-space limit for bounded X-Pro3 emulator discovery. This is not a measurement or claim of installed DRAM capacity."
+    "limit_bytes": 4026531840,
+    "basis": "Sibling assumption copied from X-T3 5.11 (0xf0000000 for processors); the X-Pro3 2.00 address space is not measured and installed DRAM capacity is unknown."
   },
   "update": {
     "size": 50087104,

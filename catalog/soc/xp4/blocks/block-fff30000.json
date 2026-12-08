@@ -1,0 +1,19 @@
+{
+  "$schema": "https://fujimod.com/schemas/soc-block.schema.json",
+  "schema": 1,
+  "id": "block-fff30000",
+  "base": 4294115328,
+  "size": 4096,
+  "kind": "address-window",
+  "evidence": [
+    {
+      "kind": "located",
+      "firmware_ids": [
+        "xpro3-200"
+      ]
+    },
+    {
+      "kind": "stand-in"
+    }
+  ]
+}

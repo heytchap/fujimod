@@ -6,7 +6,395 @@
   "dram_bytes": 536870912,
   "hardware": {
     "board": {
-      "dram_basis": "Installed DRAM capacity is not independently qualified; the X-Pro3 2.00 firmware record declares the software address-space bound used for discovery."
+      "dram_basis": "Installed DRAM capacity is not independently qualified; the X-Pro3 2.00 firmware record declares the software address-space bound used for discovery.",
+      "block_overrides": [
+        {
+          "block_id": "block-fff30000",
+          "device": {
+            "model": "register_block",
+            "idle_bits": [],
+            "basis": "X-Pro3 2.00 pin-level setter 0x10abb7c (X-E4 2.01 twin 0x11e1e64, same address formula) read-modify-writes word +0xa0 of a port page: 0xfff30000 for ports 0-4, 0xfff31000 for ports 5-7 (bit = pin). Reached at ~27M instructions on the discovery boot through 0x10ab420. This virtual page retains the last written words; physical reset values and pin side effects are not modeled.",
+            "order": 1000
+          }
+        },
+        {
+          "block_id": "block-fff31000",
+          "device": {
+            "model": "register_block",
+            "idle_bits": [],
+            "basis": "X-Pro3 2.00 pin-level setter 0x10abb7c (X-E4 2.01 twin 0x11e1e64, same address formula) read-modify-writes word +0xa0 of a port page: 0xfff30000 for ports 0-4, 0xfff31000 for ports 5-7 (bit = pin). Reached at ~27M instructions on the discovery boot through 0x10ab420. This virtual page retains the last written words; physical reset values and pin side effects are not modeled.",
+            "order": 1001
+          }
+        }
+      ]
+    },
+    "reset_inputs": {
+      "kernel_unit": "kernel",
+      "loader_handoff": {
+        "address": 9437184,
+        "size": 1488,
+        "fill": 0,
+        "words": [
+          {
+            "offset": 320,
+            "value": 4,
+            "name": "cold boot reason"
+          },
+          {
+            "offset": 1468,
+            "value": 1,
+            "name": "flash setup word 0"
+          },
+          {
+            "offset": 1472,
+            "value": 32,
+            "name": "flash setup word 1"
+          },
+          {
+            "offset": 1476,
+            "value": 1,
+            "name": "flash setup word 2"
+          },
+          {
+            "offset": 1480,
+            "value": 261,
+            "name": "flash setup word 3"
+          },
+          {
+            "offset": 1484,
+            "value": 32,
+            "name": "flash setup selector"
+          }
+        ],
+        "basis": "Declared virtual input: X-T3 cold boot reason plus the X-T30 2.01 serial-flash setup record (X-Pro3 2.00 FUN_01091de8 reads +0x5bc..+0x5cc of the copied handoff at 0x82adc). Not observed on an X-Pro3.",
+        "section_table": true
+      },
+      "spi_inputs": {
+        "1": {
+          "level": "low",
+          "basis": "Sibling assumption: X-E4 2.01 power-checksum controller inputs (X-Pro3 2.00 writes power register 17, which the X-T3 register model refuses). Not measured on an X-Pro3.",
+          "power_checksum_registers": {
+            "chip_select": {
+              "port": 12,
+              "pin": 5,
+              "active_high": true
+            },
+            "inputs": {
+              "0": 64511,
+              "1": 0,
+              "2": 0,
+              "3": 0,
+              "4": 640,
+              "5": 0,
+              "7": 0,
+              "8": 0,
+              "9": 0,
+              "11": 0,
+              "12": 520,
+              "13": 0,
+              "14": 0,
+              "15": 0,
+              "16": 640,
+              "17": 0,
+              "19": 0,
+              "21": 0,
+              "23": 0,
+              "25": 0,
+              "27": 0,
+              "29": 0,
+              "30": 65535,
+              "31": 0,
+              "33": 0,
+              "34": 0,
+              "35": 0,
+              "36": 41472,
+              "37": 0,
+              "38": 0,
+              "39": 0,
+              "41": 0,
+              "42": 0,
+              "43": 0,
+              "44": 0,
+              "45": 0,
+              "47": 0,
+              "49": 0,
+              "51": 0,
+              "53": 0,
+              "55": 0,
+              "56": 0,
+              "57": 0,
+              "59": 0,
+              "61": 0,
+              "63": 0,
+              "64": 0,
+              "65": 0,
+              "67": 0,
+              "69": 0,
+              "71": 0,
+              "73": 0,
+              "75": 0,
+              "77": 0,
+              "79": 0,
+              "81": 0,
+              "83": 0,
+              "85": 0,
+              "87": 0,
+              "89": 0,
+              "91": 0,
+              "93": 0,
+              "95": 0,
+              "96": 0,
+              "97": 0,
+              "99": 0,
+              "101": 0,
+              "103": 0,
+              "105": 0,
+              "107": 0,
+              "108": 0,
+              "109": 0,
+              "111": 0,
+              "113": 0,
+              "115": 0,
+              "116": 65535,
+              "117": 0,
+              "119": 0,
+              "120": 65535,
+              "121": 0,
+              "123": 0,
+              "125": 0,
+              "127": 0
+            },
+            "disable_writes": [
+              {
+                "register": 25,
+                "value": 0
+              }
+            ],
+            "retained_registers": [
+              2,
+              14,
+              18,
+              29,
+              30,
+              36,
+              37,
+              38,
+              42,
+              43,
+              44,
+              45
+            ],
+            "basis": "Declared virtual X-E4 startup inputs; physical SPI levels and power-controller register values are not measured. Register 16 is declared 4 as in the X-T3 virtual cold-boot input and a successful X-E4 loader run; the physical X-E4 value is unmeasured. Register 18 is virtual volatile storage for the observed loader write 0x0097, without a physical power effect. Registers 42–45 initialize to zero as observed with declared virtual inputs. Register 25 accepts a zero disable write following the X-S10 profile; its physical effect is not measured. X-Pro3 2.00 frames the register differently from the X-E4: its reader 0x10bea64 sends (register & 0x3f) << 18 | flag << 17 in three bytes (0x10bdaf4), so this model register (first frame byte) is the X-Pro3 register times 4 (plus the flag bit 1); key 8 is X-Pro3 register 2. Keys 12 and 16 are X-Pro3 registers 3 and 4, 10-bit samples (0x10bf840 keeps bits 0-9 in 0x16aada2; 0x10bf598/0x10bf8f8 read 3 and 4); declared 520 and 640, the X-E4 2.01 values of its registers 3 and 4, assumed to be the same power-controller samples (healthy supply). Key 16 was 4 (an X-E4 register-16 copy) before 2026-11-17. An X-Pro3 write (0x10becbc) is the same three-byte frame with bit 16 set (first byte register*4 + flag*2 + 1) and no checksum byte, so this model reads it as an input and the written value is discarded: keys 9 (register 2, the rear sub-monitor init-done bit written by 0x10f19a0), 69 (register 17) and 73 (register 18) are such writes, declared 0. Keys 93 and 96: the key-condition poller 0x10dfedc (via 0x10dfb7c) writes register 23 = 0x400, then reads register 24 and reports the condition true when (value & 0x1c) == 0xc; declared 0 (condition false, assumed idle/not asserted). Registers 32 and up have bit 7 set in the first byte and read as 0 in this model. Keys 56, 116 and 120 are X-Pro3 registers 14, 29 and 30 with the X-E4 2.01 values of the same registers (register 14 status bits read by 0x10bed74 at 0x10bef20). Key 108 is X-Pro3 register 27, read by the battery monitor 0x10beab4 (0x10bf8f8) and only stored at 0x16aadd2; declared 0. All write keys 4r+1 and 4r+3 (registers 0-31, flag 0/1) are declared 0 so every X-Pro3 power-register write is accepted and discarded (no stored value, no power effect); reads stay per register."
+          }
+        },
+        "2": {
+          "level": "low",
+          "basis": "Declared virtual idle input for X-Pro3 serial unit 2 (0xfff34000): every received bit reads 0. The attached part is not identified; not measured."
+        },
+        "3": {
+          "level": "low",
+          "basis": "Declared catalog input. X-Pro3 2.00 opens serial units 1, 2, 4 and 5; unit 3 is the processor block, left idle."
+        },
+        "4": {
+          "level": "low",
+          "basis": "Declared catalog input."
+        },
+        "5": {
+          "level": "low",
+          "basis": "Declared catalog input."
+        }
+      },
+      "serial_flash": {
+        "contents": "registered-update",
+        "jedec_id": 2145056,
+        "geometry": {
+          "erase_bytes": 131072,
+          "page_bytes": 256,
+          "erase_ticks": 4096,
+          "page_ticks": 512,
+          "basis": "Declared catalog input."
+        },
+        "basis": "Declared catalog input. JEDEC ID 20 bb 20 (lane 5, 2026-11-17) is declared, not read from an X-Pro3: it is the 64 MiB NOR part observed on an X-E4. On a boot-ROM card start the card's first stage reads the ID into the loader handoff record the kernel copies to 0x83098..0x830a8, and flash/font init 0x113ae60 -> 0x1091de8 -> 0x10935f4 accepts only manufacturer 0x2c, 0xc2 or 0x20 (with ID 0 core 0 halts at 0x1163724). The X-Pro3 image spans 0x3f74000 bytes (a 64 MiB part), and manufacturer 0x20 matches the X-T30 2.01 record the flash start declares in its loader handoff."
+      },
+      "adc_input": {
+        "samples": [
+          1850,
+          1001,
+          672,
+          4088,
+          4088,
+          351,
+          2643,
+          2108,
+          2004,
+          4093,
+          2258,
+          4093
+        ],
+        "ambient_celsius": 25,
+        "thermal_channels": [
+          0,
+          8,
+          10
+        ],
+        "basis": "Sample array read from an X-T3 in still shooting with no button pressed (dials: drive BKT, evaluative metering, ISO 160, shutter 250x, exposure compensation -2 1/3 EV), reused for the X-Pro3 except channel 7. X-Pro3 2.00 channel 7 is the exposure-compensation dial (scanner rows 67-86, kind 1, configuration bands 0x36f8..0x3746 read by 0x113a470); 2108 is the midpoint of the 0 EV band (configuration u16 at 0x371c..0x371e = 2012..2205). Channel 3 is the MENU/OK, DISP/BACK and Q ladder (bands 0..180, 524..810, 811..2529); 4088 lies outside every band (released). Not measured on an X-Pro3."
+      },
+      "gpio_input": {
+        "levels": [
+          27667,
+          0,
+          8192,
+          0,
+          0,
+          0,
+          22,
+          120,
+          624,
+          0,
+          256,
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "basis": "Declared released idle levels from the X-Pro3 2.00 key scanner table 0x1642d28 (105 rows of 0x20 bytes; 0x10dfcfc / 0x10dfb7c: +0 key, +9 kind, +0xc source, +0x10/+0x14 bounds). Kind 2/3/4 rows read GPIO (source = port << 16 | pin, via 0x108e008) and report pressed at level 0, so every such pad idles high: bank 0 pins 0, 1 (S1, S2), 11 (key 0xf), 13 (CMD_PUSH), 14 (Fn) = 0x6803, plus pins 4 and 10 = 0x6c13: scanner rows 24/25 (keys 0x32/0x34, events 78/80, 0x10df82c/0x10df7f4) read GPIO 0.10 or 0.4 (0x10e0384, chosen by configuration byte 0x19ba7) and report 0x32 at level 0, 0x34 at level 1; with 0x32 the stock firmware moves LCDC1 to the 1280x960 EVF timing (display table 0x164634c row 1) on the REC -> SET UP mode change and never draws the page, with 0x34 it stays on the 900x600 rear LCD, so 0x34 is taken as the rear LCD open (hinge) reading; pin 12 stays low for the GIC 179 route below; bank 2 pin 13 (FUNCTION2) = 0x2000; bank 6 pins 1 (ND), 2 (EVF_OVF) and 4 = 0x16 (6.4 is the remote-release detect row 0x1643a48, key 0x3c, kind 2, pressed at 0; while it reads 0 the S1/S2 rows 0x10df774 / 0x10df6f0 follow GPIO 0.8 / 0.9 and S1 read pressed, which kept MENU from opening); bank 8 pins 4 (AE/AF-L), 5 (DRIVE), 6 (PLAY), 9 (key 0x20) = 0x270. Bank 7 pins 3-6 = 0x78: the focus lever, sampled by 0x10e0384 / 0x10e0624 into 0x16abc0c..0x16abc18 (active low: 7.6 up, 7.5 down, 7.3 right, 7.4 left; 0x10dee04 maps them to keys 0x48-0x4f) and released when all four are high. Bank 10: pin 4 (key 0xd, CARD) is low = card present (with it high the REC screen shows NO MEMORY CARD; low mounts the declared card: 544 frames), pin 8 (key 0xe, unnamed event 15) is held high (released, not identified). The X-T3 sibling levels (bank 0 = 3, rest 0) held twelve keys pressed, among them PLAY, Fn, DRIVE and the lever (up-right). Not measured on an X-Pro3."
+      },
+      "gpio_interrupts": {
+        "basis": "Shutter button. The firmware's key scanner reads GPIO 0.0 (S1) and 0.1 (S2) through the bank's data register (0xfff41014) and reports a key pressed when its level is 0, so both are active low. The firmware registers the two pads' interrupts as GIC 167 and 168, level-sensitive and routed to CPU0, through the GICv2 distributor. Its arm, dispatch and disarm paths write only the distributor, and it arms 167 while S1 is released, so each line is asserted while its pad is low. X-Pro3 2.00 adds GIC 179 on GPIO 0.12, declared asserted while the pad is low (it idles low): the shutter task 'fshut' (thread 104, 0x11ff724) runs a close/open sequence when reccont posts 0x1770 on the REC -> SET UP mode change (handler 0x1200f14; step table 0x15e6420); one step arms interrupt source 0x1b (0x11ffcdc -> 0x11bef94 with callback 0x11ffcfc, which disarms it and posts the next step 0x176e) and waits. Source 0x1b is row 0x88 01 0c of the source table 0x15e48b4, descriptor 0x14391d8 + 0x88 * 16 = line 0xb3 (179), priority 0xc0, CPU mask 8. The pin is inferred from the line numbering: sources pair GPIO 0.n lines 151 + n (byte 2 = 2) and 167 + n (byte 2 = 1), and S1/S2 (GPIO 0.0/0.1) are 167/168, so line 179 is GPIO 0.12 (index 0x0c); no key row reads 0.12. Without a route the sequence never advances, reccont never answers the ui task and the SET UP tab freezes on its first frame. Asserted-at-arm is the healthy-shutter assumption (the curtain reports its position at once); the shutter motor and sensor timing are not modeled or measured.",
+        "routes": [
+          {
+            "port": 0,
+            "pin": 0,
+            "line": 167,
+            "active_high": false
+          },
+          {
+            "port": 0,
+            "pin": 1,
+            "line": 168,
+            "active_high": false
+          },
+          {
+            "port": 0,
+            "pin": 12,
+            "line": 179,
+            "active_high": false
+          }
+        ]
+      },
+      "countdown_dials": {
+        "basis": "Command dials. The firmware's dial table holds the rear dial (keys translated to CMD_RIGHT/CMD_LEFT) and the front dial (CMD2_R/CMD2_L), both read from a counter source. The dial setup allocates countdown channels 2/3 to the rear dial and 4/5 to the front dial and programs the first of each pair through the kernel's timer setup in mode 1 with edge field 3 (control 0x100d) and count 0x80000000. The dial poller reads the count (0xfff3c100 + 0x10n) and posts the first key per positive count change, the second per negative change, at most five per poll. Edges per detent, the counting direction and the edge pacing are not measured: one firmware step is one edge here, the increasing direction counts up, and edges are 1 ms apart.",
+        "dials": [
+          {
+            "control": "rear_command_dial",
+            "channel": 2,
+            "phase_ticks": 54000,
+            "rest_phase": 0
+          },
+          {
+            "control": "front_command_dial",
+            "channel": 4,
+            "phase_ticks": 54000,
+            "rest_phase": 0
+          }
+        ]
+      },
+      "temperature_input": {
+        "millicelsius": 25000,
+        "basis": "Declared catalog input."
+      },
+      "processed_frame_input": {
+        "frame_period_ticks": 900900,
+        "luma": 128,
+        "basis": "Declared catalog input."
+      },
+      "sensor_input": {
+        "frame_period_ticks": 900900,
+        "frame_active_ticks": 450450,
+        "statistics_scene": {
+          "name": "functional uniform grey",
+          "luma": 2048,
+          "samples_per_cell": 1024,
+          "black_level": 1024,
+          "signal_shift": 2
+        },
+        "basis": "Declared catalog input."
+      },
+      "usb_cable": {
+        "basis": "No VBUS input is known for the X-T3: its key table has no USB row and the stock USB task reads the condition register at 0xfff4a300, which follows the cable. Bank 15 pin 15 is a declared pin no stock key row reads; a host negotiates high speed.",
+        "vbus_bank": 15,
+        "vbus_pin": 15,
+        "speed": "high"
+      },
+      "usb_phy_input": {
+        "basis": "Read on an X-T3 in REC with the cable connected: control word 0x00000dcc, parallel word 0x00000000 and the selected register's readback 0x00000000. The other register bytes were not read and are declared 0.",
+        "parallel": 0,
+        "registers": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "execution_clock": {
+        "basis": "Each Cortex-A7 core runs 8 instructions per 54 MHz timer tick (432M instructions per second) and the four cores run in parallel guest time, the clock declared for the X-E4 2.01 (xe4-201-card/handoff). The X-Pro3 is the same X-Processor 4 SoC (soc_id xp4, four Cortex-A7 cores, same 54 MHz device tick), so the X-E4 bounds carry over: this is an effective throughput, not a measured clock (no PLL setup in the update image; neither the kernel nor the application reads PMCCNTR, CNTFRQ or CNTPCT). On the X-E4 the old one-instruction-per-tick aggregate clock produced an emulator-only stock livelock (MOVIE SETTING -> SET UP); 8 is the X-E4 central estimate (bounds 4-14). Replaces the earlier sibling estimate of 24 aggregate instructions per tick (from the X-T3 5.11 profile, where 1 aggregate per tick let the sensor-command and SD-card paths overlap and 24 reached REC); four parallel cores at 8 give up to 32 aggregate.",
+        "instructions_per_tick": [
+          8,
+          1
+        ]
+      },
+      "sd_cards": [
+        {
+          "host_base": 4294721536,
+          "card": {
+            "basis": "Declared, not measured: an empty 8 GiB SDHC card with high speed, formatted as one FAT32 partition from sector 8192 with 32 KiB clusters, the layout of the other FujiMod REC configurations. The camera's slot 1 held a UHS-I card when the host registers were read; its identity, size and contents are not read, and the emulated host does not model UHS-I modes. With this card the strict boot mounts it: the REC screen shows 545 frames remaining and no card error.",
+            "format": {
+              "filesystem": "fat32",
+              "label": "CAMERA",
+              "partition_start": 8192,
+              "sectors_per_cluster": 64
+            },
+            "high_speed": true,
+            "rca": 1,
+            "sectors": 16777216
+          }
+        }
+      ],
+      "dma_fixed_sinks": [
+        {
+          "basis": "X-Pro3 2.00 rear sub-monitor (task cdotlcd 0x10f1af4, queue 0x93; 176x176 4-bit frame buffer, row stride 0x58 at 0x16b0909, clear 0x10f1680). Its sender 0x10f1844 fills 0x16b4590 and calls 0x10ab318 -> 0x10aa54c, which programs a storage-DMA channel (request ids 0x18/0x19/0x1a/0x1b for serial units 1/2/6/4) to the units data word FUN_010abd04 = 0xfff30004 + unit*0x20; unit 2 gives 0xfff30044. The discovery boot sends the 32-byte panel init block (0x10f19a0: 0x40810000 ... 0x70000) at ~26.8M instructions. The panel is not modeled: the block is discarded and the channel completes with its IRQ after the default DMA throughput, so the senders event wait (0x1150004, flag 3, 200 ticks) sees completion. Firmware tolerates a missing completion (timeout counter 0x16acc18), so discard-and-complete is the healthy-panel assumption, not a measurement. X-T3 and X-E4 boards declare no sink and are unchanged.",
+          "address": 4294115396
+        }
+      ]
     }
   },
   "storage_slots": [
@@ -20,5 +408,8 @@
       "label": "2",
       "basis": "X-Pro3 specifications: two SD card slots (UHS-II)."
     }
+  ],
+  "parts": [
+    "xt3-image-sensor"
   ]
 }
