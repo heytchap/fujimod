@@ -388,6 +388,23 @@
         "basis": "Declared virtual ambient temperature of 25 C used by the Discovery run; physical temperature is not measured.",
         "millicelsius": 25000
       }
+    },
+    "xp4_lens_mount": {
+      "controller_id": "spi0",
+      "detect_connection_id": "xe4-lens-detect",
+      "sense_connection_ids": [
+        "xe4-lens-sense-0",
+        "xe4-lens-sense-1",
+        "xe4-lens-sense-2"
+      ],
+      "supply_connection_ids": [
+        "xe4-lens-supply-0",
+        "xe4-lens-supply-1"
+      ],
+      "ready_connection_id": "xe4-lens-ready",
+      "lens_part_id": "xf35mmf2-r-wr-lens",
+      "mounted": true,
+      "miso_high": true
     }
   },
   "storage_slots": [
@@ -571,9 +588,108 @@
       "evidence": {
         "kind": "stand-in"
       }
+    },
+    {
+      "id": "xe4-lens-detect",
+      "kind": "lens",
+      "signals": [
+        {
+          "kind": "gpio",
+          "port": 0,
+          "pin": 11,
+          "active_level": false
+        }
+      ]
+    },
+    {
+      "id": "xe4-lens-supply-0",
+      "kind": "lens",
+      "signals": [
+        {
+          "kind": "gpio",
+          "port": 1,
+          "pin": 12,
+          "active_level": true
+        }
+      ]
+    },
+    {
+      "id": "xe4-lens-supply-1",
+      "kind": "lens",
+      "signals": [
+        {
+          "kind": "gpio",
+          "port": 1,
+          "pin": 13,
+          "active_level": true
+        }
+      ]
+    },
+    {
+      "id": "xe4-lens-sense-0",
+      "kind": "lens",
+      "signals": [
+        {
+          "kind": "gpio",
+          "port": 11,
+          "pin": 0,
+          "active_level": true
+        }
+      ]
+    },
+    {
+      "id": "xe4-lens-sense-1",
+      "kind": "lens",
+      "signals": [
+        {
+          "kind": "gpio",
+          "port": 11,
+          "pin": 1,
+          "active_level": false
+        }
+      ]
+    },
+    {
+      "id": "xe4-lens-sense-2",
+      "kind": "lens",
+      "signals": [
+        {
+          "kind": "gpio",
+          "port": 11,
+          "pin": 2,
+          "active_level": true
+        }
+      ]
+    },
+    {
+      "id": "xe4-lens-ready",
+      "kind": "lens",
+      "signals": [
+        {
+          "kind": "gpio",
+          "port": 15,
+          "pin": 1,
+          "active_level": false
+        },
+        {
+          "kind": "interrupt",
+          "controller_id": "gic-distributor",
+          "line": 182
+        }
+      ]
+    },
+    {
+      "id": "lens-aperture-ring",
+      "kind": "lens",
+      "signals": [
+        {
+          "kind": "lens_aperture_ring"
+        }
+      ]
     }
   ],
   "parts": [
-    "xt3-image-sensor"
+    "xt3-image-sensor",
+    "xf35mmf2-r-wr-lens"
   ]
 }
