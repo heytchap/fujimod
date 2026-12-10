@@ -947,6 +947,32 @@ impl Inputs {
             .set_aperture_ring(ring)
     }
 
+    /// Turn the mounted lens's focus to `position` in lens units; returns the position it took.
+    pub fn set_lens_focus_position(&self, position: i16) -> Result<i16, String> {
+        self.aperture_ring
+            .as_ref()
+            .ok_or("Board has no XP4 lens link")?
+            .set_focus_position(position)
+    }
+
+    /// Record the next `limit` served lens link bytes; the report returns them.
+    pub fn lens_trace(&self, limit: usize) -> Result<(), String> {
+        self.aperture_ring
+            .as_ref()
+            .ok_or("Board has no XP4 lens link")?
+            .trace(limit)
+    }
+
+    /// The lens link's report: last focus read back, travel, read counters and log lines (JSON).
+    pub fn lens_report(&self) -> Result<String, String> {
+        Ok(self
+            .aperture_ring
+            .as_ref()
+            .ok_or("Board has no XP4 lens link")?
+            .report()?
+            .to_string())
+    }
+
     /// Queue `edges` detent edges on a named command dial.
     pub fn turn_dial(&self, session: &mut Session, name: &str, edges: i32) -> Result<(), String> {
         match *self

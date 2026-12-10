@@ -51,6 +51,18 @@ impl Xp4 {
     fn set_lens_aperture_ring(&self, py: Python<'_>, ring: u16) -> PyResult<()> {
         self.with(py, |o| o.inputs.set_lens_aperture_ring(ring))
     }
+    /// Turn the lens focus to `position` in lens units (clamped); returns the position taken.
+    fn set_lens_focus_position(&self, py: Python<'_>, position: i16) -> PyResult<i16> {
+        self.with(py, |o| o.inputs.set_lens_focus_position(position))
+    }
+    /// Record the next `limit` served lens link bytes (returned by `lens_report`).
+    fn lens_trace(&self, py: Python<'_>, limit: usize) -> PyResult<()> {
+        self.with(py, |o| o.inputs.lens_trace(limit))
+    }
+    /// The lens link's report as JSON: last focus read back, travel, counters, log lines.
+    fn lens_report(&self, py: Python<'_>) -> PyResult<String> {
+        self.with(py, |o| o.inputs.lens_report())
+    }
     fn turn_dial(&self, py: Python<'_>, name: &str, edges: i32) -> PyResult<()> {
         self.with(py, |o| o.inputs.turn_dial(&mut o.session, name, edges))
     }

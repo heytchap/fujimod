@@ -343,6 +343,10 @@ struct Unit {
     discovery: bool,
     state: State,
     logs: Vec<String>,
+    /// Requests answered, by family (diagnostic; not part of the checkpoint).
+    requests: BTreeMap<u16, u64>,
+    /// The first requests in order as (family, payload).
+    request_log: Vec<(u16, u16)>,
 }
 
 impl Unit {
@@ -371,6 +375,8 @@ impl Unit {
             discovery,
             state,
             logs: vec![],
+            requests: BTreeMap::new(),
+            request_log: Vec::new(),
         })
     }
     fn reset_state(
@@ -551,6 +557,10 @@ impl Unit {
     fn respond(&mut self, family: u16, payload: u16, now: u64) -> Result<Option<u16>, String> {
         if family == 0 {
             return Ok(None);
+        }
+        *self.requests.entry(family).or_default() += 1;
+        if self.request_log.len() < 400 {
+            self.request_log.push((family, payload));
         }
         Ok(Some(match family {
             SYNC | IDENTIFICATION => 0,
@@ -974,6 +984,15 @@ impl Port {
     pub fn defocus_circle_um(&self) -> Option<u32> {
         self.0.lock().unwrap().spec.defocus_circle_um()
     }
+    /// Put the focus motor at rest at `position` (clamped to its travel), as if the focus
+    /// had been turned there; the body reads it back at its next focus-state request.
+    pub fn place_focus(&self, position: i16) -> i16 {
+        let mut unit = self.0.lock().unwrap();
+        let axis = unit.axis(true);
+        let position = position.clamp(axis.min, axis.max);
+        unit.state.focus = Motion::at_rest(position);
+        position
+    }
     /// Aperture stop code and target at `now`.
     pub fn aperture(&self, now: u64) -> (i16, i16) {
         let unit = self.0.lock().unwrap();
@@ -1009,6 +1028,14 @@ impl Port {
     }
     pub fn catalog_reads(&self) -> u64 {
         self.0.lock().unwrap().state.link.catalog_reads
+    }
+    /// Requests answered so far, by family.
+    pub fn request_counts(&self) -> BTreeMap<u16, u64> {
+        self.0.lock().unwrap().requests.clone()
+    }
+    /// The first requests in order as (family, payload).
+    pub fn request_log(&self) -> Vec<(u16, u16)> {
+        self.0.lock().unwrap().request_log.clone()
     }
     pub fn take_logs(&self) -> Vec<String> {
         std::mem::take(&mut self.0.lock().unwrap().logs)

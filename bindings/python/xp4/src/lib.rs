@@ -15,6 +15,15 @@ impl Xp4Inputs for Inputs {
     fn set_lens_aperture_ring(&self, ring: u16) -> PyResult<()> {
         self.0.set_lens_aperture_ring(ring).map_err(error)
     }
+    fn set_lens_focus_position(&self, position: i16) -> PyResult<i16> {
+        self.0.set_lens_focus_position(position).map_err(error)
+    }
+    fn lens_trace(&self, limit: usize) -> PyResult<()> {
+        self.0.lens_trace(limit).map_err(error)
+    }
+    fn lens_report(&self) -> PyResult<String> {
+        self.0.lens_report().map_err(error)
+    }
     fn turn_dial(&self, session: &mut Session, name: &str, edges: i32) -> PyResult<()> {
         self.0.turn_dial(session, name, edges).map_err(error)
     }

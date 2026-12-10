@@ -82,6 +82,14 @@ impl Config {
 struct State {
     config: Config,
     lens: Port,
+    /// SPI exchanges that reached the connector, and those answered while the lens was not serving.
+    exchanges: u64,
+    unserved: u64,
+    /// The first bytes of the link as (tick, sent, received) while `trace_limit` allows.
+    trace: Vec<(u64, u16, u16)>,
+    trace_limit: usize,
+    /// Output pad changes as (tick, port, pin, high), the first 20000 (diagnostic).
+    pad_events: Vec<(u64, usize, usize, bool)>,
 }
 
 impl State {
@@ -113,7 +121,10 @@ impl State {
 }
 
 impl OutputWatcher for State {
-    fn output_changed(&mut self, pins: &mut Pins, port: usize, pin: usize, _high: bool, now: u64) {
+    fn output_changed(&mut self, pins: &mut Pins, port: usize, pin: usize, high: bool, now: u64) {
+        if self.pad_events.len() < 20000 {
+            self.pad_events.push((now, port, pin, high));
+        }
         if !self.config.mounted
             || !self
                 .config
@@ -155,7 +166,15 @@ impl LensLink {
         let spec = Spec::invented(&config.lens)
             .map_err(|error| format!("XP4 lens {}: {error}", config.lens.id))?;
         let lens = Port::with_timing(spec, config.timing, config.ticks_per_second)?;
-        let state = State { config, lens };
+        let state = State {
+            config,
+            lens,
+            exchanges: 0,
+            unserved: 0,
+            trace: Vec::new(),
+            trace_limit: 0,
+            pad_events: Vec::new(),
+        };
         let mut bank = pins.lock().map_err(|_| "GPIO pins poisoned")?;
         state.apply_presence(&mut bank);
         let state = Arc::new(Mutex::new(state));
@@ -178,6 +197,43 @@ impl LensLink {
             return Err("XP4 lens mount is empty".into());
         }
         state.lens.set_aperture_ring(ring)
+    }
+    /// Turn the focus to `position` in lens units (clamped to the lens's travel); returns the
+    /// position the lens took.
+    pub fn set_focus_position(&self, position: i16) -> Result<i16, String> {
+        let state = self.lock()?;
+        if !state.config.mounted {
+            return Err("XP4 lens mount is empty".into());
+        }
+        Ok(state.lens.place_focus(position))
+    }
+    /// Record the next `limit` served exchanges; `report` returns and clears them.
+    pub fn trace(&self, limit: usize) -> Result<(), String> {
+        self.lock()?.trace_limit = limit;
+        Ok(())
+    }
+    /// What the body last read back as the focus position, the focus travel, the lens's
+    /// request counters and the lens's own log lines (drained).
+    pub fn report(&self) -> Result<Value, String> {
+        let mut state = self.lock()?;
+        let (min, max) = state.lens.focus_range();
+        Ok(json!({
+            "mounted": state.config.mounted,
+            "powered": state.lens.powered(),
+            "serving": state.lens.serving(),
+            "reported_focus": state.lens.reported_focus(),
+            "focus_range": [min, max],
+            "exchanges": state.exchanges,
+            "unserved": state.unserved,
+            "identification_reads": state.lens.identification_reads(),
+            "extended_reads": state.lens.extended_reads(),
+            "catalog_reads": state.lens.catalog_reads(),
+            "requests": state.lens.request_counts().iter().map(|(f, n)| (format!("{f:#x}"), *n)).collect::<std::collections::BTreeMap<_, _>>(),
+            "trace": std::mem::take(&mut state.trace),
+            "pad_events": std::mem::take(&mut state.pad_events),
+            "request_log": state.lens.request_log(),
+            "logs": state.lens.take_logs(),
+        }))
     }
     /// Answer every undeclared request with zero, as discovery mode does.
     pub fn set_discovery(&self, discovery: bool) -> Result<(), String> {
@@ -207,7 +263,9 @@ impl Input for LensLink {
         let mut state = self.lock()?;
         let powered = state.lens.powered();
         state.lens.tick(tick, LensPins::supplied(powered));
+        state.exchanges += 1;
         if !state.lens.serving() {
+            state.unserved += 1;
             return Ok(if state.config.miso_high { UNDRIVEN } else { 0 });
         }
 
@@ -219,6 +277,9 @@ impl Input for LensLink {
         };
         let token = state.lens.begin(frame)?;
         let rx = state.lens.finish(token, frame, tick)?;
+        if state.trace.len() < state.trace_limit {
+            state.trace.push((tick, tx, rx));
+        }
         let release = state.lens.ready_release_tick();
         if release != previous
             && let Some(until) = release
