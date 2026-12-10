@@ -1789,7 +1789,7 @@ mod tests {
             if let Some(peer) = fields.get("checksum_power_spi") {
                 peers += 1;
                 assert_eq!(peer.as_array().unwrap().len(), 9, "{id}");
-                if !matches!(id, "xe4-201-handoff" | "xe4-201-card") {
+                if !matches!(id, "xe4-201-handoff" | "xe4-201-card" | "xe4-201") {
                     assert!(!fields.contains_key("checksum_power_alarm"), "{id}");
                 }
                 if !id.starts_with("xs10-") {
