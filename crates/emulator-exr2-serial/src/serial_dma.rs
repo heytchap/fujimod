@@ -187,13 +187,17 @@ impl Transport {
                 .map(|routing| routing as &mut dyn Device)
                 .ok_or_else(|| "EXR II serial/DMA routing block is absent".into());
         }
-        if let Some(uart) = self.uart.as_mut().filter(|u| {
+        let in_uart = self.uart.as_ref().is_some_and(|u| {
             let (begin, end) = u.window();
             begin <= address && address < end
-        }) {
-            return Ok(uart);
+        });
+        let in_dma = self.contains(address, size);
+        if in_uart {
+            if let Some(uart) = self.uart.as_mut() {
+                return Ok(uart);
+            }
         }
-        if self.contains(address, size) {
+        if in_dma {
             return Ok(&mut self.dma);
         }
         Err("EXR II serial/DMA address is outside its selected windows".into())
