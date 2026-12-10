@@ -257,6 +257,7 @@ class Board:
         capability_reply: Sequence[int] | None = None,
         camera_settings: Mapping[str, str] | None = None,
         flash_seeds: Sequence[tuple[int, str | PathLike[str]]] = (),
+        execution_policy: Literal["exact", "interactive"] | None = None,
         engine: str | None = None,
         cpu_backend: Literal["unicorn", "dynarmic"] | None = None,
         manifest: str | PathLike[str] | None = None,
@@ -311,6 +312,11 @@ class Board:
 
         ``flash_seeds`` supplies nonoverlapping (byte offset, path) ranges for XP5
         flash. File bytes override the installed image and any user profile records.
+
+        ``execution_policy`` is the CPU policy an XP5 board opens with. Its
+        scheduler windows, and so whether its A53 cores run on Hypervisor or
+        Dynarmic A64, are chosen at opening; ``set_execution_policy`` later
+        does not change them.
 
         ``camera_settings`` names the settings of the user profile an XP5
         loader start boots with, such as ``{"setup": "done", "language":
@@ -413,6 +419,7 @@ class Board:
             capability_reply=capability,
             camera_settings=selected_settings,
             flash_seeds=list(flash_seeds),
+            execution_policy=execution_policy,
             engine=engine,
             cpu_backend=cpu_backend,
             manifest=manifest,
@@ -449,6 +456,7 @@ class Board:
         picture_ev: float | None = None,
         picture_focus: str | None = None,
         access_point: Mapping[str, object] | None = None,
+        lens: str | PathLike[str] | None = None,
         engine: Literal["unicorn", "hypervisor"] | None = None,
         execution_policy: ExecutionPolicy | None = None,
         boot: Literal["stock", "sd-card", "autostart"] | None = None,
@@ -488,6 +496,8 @@ class Board:
         `set_scene_focus` change them later.
         `access_point` configures the virtual network of a modeled MT5931
         Wi-Fi endpoint, using the same mapping as `from_inputs`.
+        `lens` is the path of a lens description for an EXR II body's
+        X-mount; the mount is empty when omitted.
         Each card (`sd_card`, `sd_card_2`, `cfexpress_card`) is a mapping of
         `present`, `write_protected` and one of `files` (card path to
         `{"source": path}` or `{"bytes": data}`), `directory` or `image`,
@@ -565,6 +575,8 @@ class Board:
             if type(picture_focus) is not str:
                 raise TypeError("picture_focus must be a string")
             request["picture_focus"] = picture_focus
+        if lens is not None:
+            request["lens"] = cls._input_path(lens, "lens")
         if loader_image is not None:
             if not isinstance(loader_image, Mapping) or set(loader_image) != {
                 "path",
@@ -1200,6 +1212,14 @@ class Session:
     def control_state(self) -> dict[str, object]:
         """Return available controls, current positions and queued transitions."""
         return _json_object(json.loads(self._native_board().control_state()))
+
+    def contact_driver_spec(self) -> dict[str, object]:
+        """Return the installed contact driver's exact specification."""
+        return _json_object(json.loads(self._native_board().contact_driver_spec()))
+
+    def control_wiring(self) -> dict[str, object]:
+        """Return the installed switch panel's wiring and initial positions."""
+        return _json_object(json.loads(self._native_board().control_wiring()))
 
     def card_state(self, node: str) -> dict[str, object]:
         """Return the modeled SD card's contacts, capacity and faults."""

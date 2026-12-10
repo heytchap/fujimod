@@ -699,6 +699,7 @@ class BlockDeviceVariant44(TypedDict, total=False):
     basis: Required[str]
     byte_ticks: Required[int]
     model: Required[Literal["byte_i2c"]]
+    storage_without_bus: NotRequired[bool]
 
 
 class BlockDeviceVariant45(TypedDict, total=False):
@@ -1437,6 +1438,7 @@ class ConfigurationWindow(TypedDict, total=False):
     basis: Required[str]
     bytes: Required[int]
     flash_offset: Required[int]
+    saved: NotRequired[SavedConfiguration | None]
     sha256: Required[str]
 
 
@@ -1465,6 +1467,7 @@ type ConnectionSignal = (
     | ConnectionSignalVariant4
     | ConnectionSignalVariant5
     | ConnectionSignalVariant6
+    | ConnectionSignalVariant7
 )
 
 
@@ -1512,6 +1515,10 @@ class ConnectionSignalVariant6(TypedDict, total=False):
     kind: Required[Literal["serial_status"]]
     mask: Required[int]
     register: Required[int]
+
+
+class ConnectionSignalVariant7(TypedDict, total=False):
+    kind: Required[Literal["lens_aperture_ring"]]
 
 
 class ConstructionActivity(TypedDict, total=False):
@@ -1739,6 +1746,7 @@ type ConstructionModel = (
     | ConstructionModelVariant54
     | ConstructionModelVariant55
     | ConstructionModelVariant56
+    | ConstructionModelVariant57
 )
 
 
@@ -2044,6 +2052,14 @@ class ConstructionModelVariant55(TypedDict, total=False):
 class ConstructionModelVariant56(TypedDict, total=False):
     controllers: Required[list[str]]
     kind: Required[Literal["vector-gpu"]]
+
+
+class ConstructionModelVariant57(TypedDict, total=False):
+    controllers: Required[list[str]]
+    gpio: Required[str]
+    kind: Required[Literal["x-mount-lens"]]
+    pins: Required[XMountPins]
+    transport: Required[XMountTransport]
 
 
 class ConstructionModelVariant6(TypedDict, total=False):
@@ -2573,7 +2589,7 @@ class ControlPosition(TypedDict, total=False):
     label: NotRequired[str | None]
 
 
-type ControlRole = Literal["command_control"]
+type ControlRole = Literal["command_control", "movie_record"]
 
 
 type ControlSurface = Literal["top", "rear", "front", "bottom", "lens", "left", "right"]
@@ -4225,7 +4241,12 @@ class IdentityCheck(TypedDict, total=False):
 type ImageEncoding = Literal["raw", "method4"]
 
 
-type InputBinding = InputBindingVariant0 | InputBindingVariant1 | InputBindingVariant2
+type InputBinding = (
+    InputBindingVariant0
+    | InputBindingVariant1
+    | InputBindingVariant2
+    | InputBindingVariant3
+)
 
 
 class InputBindingVariant0(TypedDict, total=False):
@@ -4241,6 +4262,11 @@ class InputBindingVariant1(TypedDict, total=False):
 class InputBindingVariant2(TypedDict, total=False):
     kind: Required[Literal["scanner_row"]]
     row: Required[str]
+
+
+class InputBindingVariant3(TypedDict, total=False):
+    kind: Required[Literal["lens_aperture_ring"]]
+    value: Required[int]
 
 
 class InputReaders(TypedDict, total=False):
@@ -5222,12 +5248,16 @@ class PeripheralPartVariant8(TypedDict, total=False):
 
 
 class PeripheralPartVariant9(TypedDict, total=False):
-    busy_us: Required[int]
+    electrical: NotRequired[XMountLensElectrical]
+    identity: NotRequired[XMountLensIdentity | None]
     kind: Required[Literal["x-mount-lens"]]
-    operation_us: Required[int]
-    preset: Required[str]
-    sense_unpowered: Required[list[bool]]
-    startup_us: Required[int]
+    link: Required[XMountLensLink]
+    motion: Required[XMountLensMotion]
+    name: Required[str]
+    optics: Required[XMountLensOptics]
+    records: Required[XMountLensRecords]
+    source: Required[XMountLensSource]
+    timing: Required[XMountLensTiming]
 
 
 class PersistentJournalAppend(TypedDict, total=False):
@@ -5714,6 +5744,7 @@ class ResetBatteryGauge(TypedDict, total=False):
 
 class ResetByteI2cInput(TypedDict, total=False):
     basis: Required[str]
+    register_chip: NotRequired[ResetRegisterChipInput | None]
     touch_chip: NotRequired[ResetTouchChipInput | None]
 
 
@@ -6023,6 +6054,12 @@ class ResetProcessedFrameInput(TypedDict, total=False):
     basis: Required[str]
     frame_period_ticks: Required[int]
     luma: Required[int]
+
+
+class ResetRegisterChipInput(TypedDict, total=False):
+    address: Required[int]
+    basis: Required[str]
+    registers: Required[list[tuple[int, int]]]
 
 
 class ResetResultQuery(TypedDict, total=False):
@@ -7467,6 +7504,17 @@ type RunWifiSdioProfile = Literal[
 ]
 
 
+class SavedConfiguration(TypedDict, total=False):
+    basis: Required[str]
+    flash_offset: Required[int]
+    reads: Required[list[SavedRead]]
+
+
+class SavedRead(TypedDict, total=False):
+    bytes: Required[int]
+    offset: Required[int]
+
+
 type ScannerInputKind = Literal[
     "kind_0",
     "kind_1",
@@ -7924,6 +7972,113 @@ class WordValue(TypedDict, total=False):
     address: Required[int]
     size: Required[int]
     value: Required[int]
+
+
+class XMountContact(TypedDict, total=False):
+    high: Required[bool]
+    pin: Required[ConstructionPin]
+
+
+class XMountLensAxis(TypedDict, total=False):
+    initial: Required[int]
+    max: Required[int]
+    min: Required[int]
+    units_per_ms: Required[int]
+
+
+class XMountLensCatalog(TypedDict, total=False):
+    attributes: NotRequired[int]
+    data: Required[str]
+    selector: Required[int]
+
+
+class XMountLensElectrical(TypedDict, total=False):
+    sense_unpowered: NotRequired[list[bool]]
+
+
+class XMountLensIdentity(TypedDict, total=False):
+    class_code: Required[str]
+    model_code: Required[str]
+    serial: Required[str]
+    zoom_steps: NotRequired[int]
+
+
+class XMountLensLink(TypedDict, total=False):
+    detail_status: Required[int]
+    focus_ring: Required[int]
+    operation_families: NotRequired[list[int]]
+    parameters: Required[int]
+    replies: NotRequired[list[XMountLensReply]]
+    status: Required[int]
+
+
+class XMountLensMotion(TypedDict, total=False):
+    aperture: Required[XMountLensAxis]
+    focus: Required[XMountLensAxis]
+
+
+class XMountLensOptics(TypedDict, total=False):
+    aperture_ring: Required[bool]
+    closest_focus_cm: Required[int]
+    defocus_circle_um: NotRequired[int]
+    focal_mm: Required[list[int]]
+    smallest_f: Required[int]
+    stabilizer: Required[bool]
+    widest_f: Required[list[int]]
+
+
+class XMountLensRecords(TypedDict, total=False):
+    catalogs: NotRequired[list[XMountLensCatalog]]
+    extended: NotRequired[str | None]
+    identification: Required[str]
+
+
+class XMountLensReply(TypedDict, total=False):
+    family: Required[int]
+    payload: Required[int]
+
+
+type XMountLensSource = Literal["captured", "invented"]
+
+
+class XMountLensTiming(TypedDict, total=False):
+    busy_us: Required[int]
+    operation_us: Required[int]
+    startup_us: Required[int]
+
+
+class XMountPad(TypedDict, total=False):
+    mux: Required[int]
+    pin: Required[ConstructionPin]
+
+
+class XMountPins(TypedDict, total=False):
+    clock: Required[XMountPad]
+    contacts: NotRequired[list[XMountContact]]
+    ready: Required[XMountPad]
+    ready_line: Required[int]
+    receive: Required[XMountPad]
+    reset: NotRequired[XMountPad | None]
+    supplies: Required[list[XMountPad]]
+    transmit: Required[XMountPad]
+
+
+class XMountSharedUart(TypedDict, total=False):
+    base: Required[int]
+    byte_ticks: Required[int]
+    transmit_request: Required[int]
+
+
+class XMountTransport(TypedDict, total=False):
+    channels: Required[list[int]]
+    dma_base: Required[int]
+    frame_ticks: Required[int]
+    irq_targets: Required[list[tuple[int, int, int]]]
+    receive_request: Required[int]
+    routing_base: NotRequired[int | None]
+    serial_base: Required[int]
+    transmit_request: Required[int]
+    uart: NotRequired[XMountSharedUart | None]
 
 
 class Xp4LensMount(TypedDict, total=False):

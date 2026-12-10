@@ -130,6 +130,9 @@ pub struct Options {
     /// A virtual phone that joins the access point the camera serves, as
     /// its serialized MT5931 option. Absence leaves no phone.
     pub phone: Option<Value>,
+    /// The lens part folder or standalone description file of the lens on the
+    /// body's X-mount connector. Absence leaves the mount empty.
+    pub lens: Option<std::path::PathBuf>,
     /// Explicit 20-byte MT5931 capability fixture for a run that exercises
     /// stock Wi-Fi initialization. Absence refuses the capability query.
     pub capability_reply: Option<[u8; 20]>,
@@ -243,7 +246,6 @@ pub struct Prepared {
     resolved: Box<ResolvedConfiguration>,
     execution: factory::Graph,
     execution_value: Value,
-    plan: Plan,
     devices_value: Value,
     scene: Value,
     execution_policy: RunExecution,
@@ -534,7 +536,6 @@ fn prepared(resolved: ResolvedConfiguration) -> Result<Prepared, String> {
         resolved: Box::new(resolved),
         execution,
         execution_value,
-        plan,
         devices_value,
         scene,
         execution_policy,
@@ -565,9 +566,6 @@ impl Prepared {
             execution: serde_json::from_value(self.execution_value.clone())
                 .map_err(|e| e.to_string())?,
             execution_value: self.execution_value.clone(),
-            plan: Plan::parse(
-                &serde_json::to_vec(&self.devices_value).map_err(|e| e.to_string())?,
-            )?,
             devices_value: self.devices_value.clone(),
             scene: self.scene.clone(),
             execution_policy: self.execution_policy,
@@ -1074,6 +1072,8 @@ pub struct Request {
     pub scene: Option<std::path::PathBuf>,
     /// A virtual access point attached to the run's MT5931 endpoint.
     pub access_point: Option<Value>,
+    /// The lens part folder or description file on an EXR II body's X-mount connector.
+    pub lens: Option<std::path::PathBuf>,
 }
 
 /// Open any configuration `open` supports from a host's files.
@@ -1094,6 +1094,9 @@ pub fn open_request(
     }
     if request.access_point.is_some() && path != StartupPath::Exr2 {
         return Err("virtual MT5931 access points require an EXR II run".into());
+    }
+    if request.lens.is_some() && path != StartupPath::Exr2 {
+        return Err("an attached X-mount lens input requires an EXR II run".into());
     }
     // EXR II cards are formatted after the board opens; other starts build
     // their loader card from the files.
@@ -1137,6 +1140,7 @@ pub fn open_request(
                     preferred_languages: Vec::new(),
                     camera: request.camera,
                     access_point: request.access_point,
+                    lens: request.lens,
                     capability_reply: None,
                     phone: None,
                     sd_card_transfer_ticks: request.sd_card_transfer_ticks,
@@ -1187,11 +1191,31 @@ pub fn open_request(
             })
         }
     };
-    let mut camera = open(resolved, inputs)?;
+    let mut camera = match inputs {
+        #[cfg(all(feature = "xp5-startup", not(target_arch = "wasm32")))]
+        StartupInputs::Xp5(startup) => open_xp5(resolved, startup)?,
+        inputs => open(resolved, inputs)?,
+    };
     if let Some(card) = card_after_open {
         media::insert(&mut camera.session, &card)?;
     }
     Ok(camera)
+}
+
+/// Open an XP5 start. A start that enters above EL1 on a board whose A53
+/// cores run EL0 and EL1 only runs those stages on Unicorn first and hands
+/// the cores over (`xp5::handover`); any other start opens as `open` does.
+/// The EL3 stages are bounded in guest time only: an opened camera has no run
+/// budget, so it carries no wall limit and no power-on origin.
+#[cfg(all(feature = "xp5-startup", not(target_arch = "wasm32")))]
+pub fn open_xp5(resolved: ResolvedConfiguration, startup: xp5::Startup) -> Result<Camera, String> {
+    if startup.handover.is_none()
+        && let Some(engines) =
+            xp5::handover::engines(&resolved, startup.mode, startup.execution_policy)?
+    {
+        return Ok(xp5::handover::open(&resolved, startup, engines, None, None)?.camera);
+    }
+    open(resolved, StartupInputs::Xp5(startup))
 }
 
 /// Open a supported configured board from caller-selected files.
@@ -1379,6 +1403,9 @@ fn open_exr2(
             options.phone,
         )?;
     }
+    if let Some(lens) = options.lens {
+        prepared.set_x_mount_lens(&lens)?;
+    }
     if let Some(ticks) = options.sd_card_transfer_ticks {
         prepared.set_sd_card_transfer_ticks(ticks)?;
     }
@@ -1506,6 +1533,27 @@ impl Prepared {
             .and_then(Value::as_object_mut)
             .ok_or("run SD card host has no options")?;
         options.insert("initialization_fault".into(), fault.clone());
+        Ok(())
+    }
+    /// Put the lens `lens` describes on the body's X-mount connector.
+    fn set_x_mount_lens(&mut self, lens: &std::path::Path) -> Result<(), String> {
+        let lens = lens
+            .to_str()
+            .ok_or("lens description path is not UTF-8")?
+            .to_owned();
+        let nodes = self
+            .devices_value
+            .get_mut("nodes")
+            .and_then(Value::as_array_mut)
+            .ok_or("prepared devices have no node list")?;
+        let mut mounts = nodes.iter_mut().filter(|node| {
+            node.pointer("/model/kind").and_then(Value::as_str) == Some("x-mount-lens")
+        });
+        let mount = mounts.next().ok_or("body has no X-mount connector")?;
+        if mounts.next().is_some() {
+            return Err("body has more than one X-mount connector".into());
+        }
+        mount["model"]["lens"] = lens.into();
         Ok(())
     }
     fn set_mt5931(
@@ -1725,7 +1773,6 @@ fn open_prepared_epoch(
             .as_ref()
             .and_then(|preset| preset.settings.clone()),
     };
-    let mut header_applied = false;
     match &declared {
         Some(declared) => {
             if nand.is_some() || settings.is_some() {
@@ -1762,7 +1809,6 @@ fn open_prepared_epoch(
                 // body without one keeps only the settings bank.
                 if prepared.mcu.is_some() {
                     settings_packet(&mut devices, prepared.mcu.as_ref(), &profile.header)?;
-                    header_applied = true;
                 }
             }
             let mut names = BTreeMap::new();
@@ -1823,15 +1869,9 @@ fn open_prepared_epoch(
     }
     let graph = prepared.execution;
     graph.validate()?;
-    let plan = if settings.is_some()
-        || header_applied
-        || clock_seconds_2000.is_some()
-        || epoch.is_some()
-    {
-        Plan::parse(&serde_json::to_vec(&devices).map_err(|e| e.to_string())?)?
-    } else {
-        prepared.plan
-    };
+    // The plan comes from the device document after every run input and
+    // `set_*` helper edited it.
+    let plan = Plan::parse(&serde_json::to_vec(&devices).map_err(|e| e.to_string())?)?;
     plan.validate_reset_outputs(
         &graph
             .processors
@@ -1892,6 +1932,7 @@ fn open_prepared_epoch(
         board,
         controls: None,
         contact_driver: None,
+        initial_positions: Default::default(),
         resources: built.resources,
         nodes: built.node_ids,
         contacts: built.contacts,

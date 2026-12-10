@@ -378,6 +378,13 @@ fn identity(request: &Request, plan: &Plan) -> Result<String, OpenError> {
         part(b"clock");
         part(&seconds.to_le_bytes());
     }
+    if let Some(lens) = &request.lens {
+        let lens = fujimod_emulator_parts_lens::x_mount::Spec::load(lens)
+            .and_then(|lens| serde_json::to_vec(&lens).map_err(|error| error.to_string()))
+            .map_err(|failure| OpenError::at(Stage::BootRom, format!("lens: {failure}")))?;
+        part(b"lens");
+        part(&Sha256::digest(lens));
+    }
     if let Some(scene) = &request.scene {
         part(b"scene");
         let bytes = std::fs::read(scene).map_err(|failure| {

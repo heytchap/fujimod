@@ -314,6 +314,32 @@ mod tests {
     }
 
     #[test]
+    fn xm5_boot_attaches_the_fuel_gauge_to_i2c1() {
+        let state = BootState::for_firmware("xm5-130", None)
+            .unwrap()
+            .with_catalog_windows(
+                &fujimod_catalog_resolution::ResolvedConfiguration::bundled("xm5-130").unwrap(),
+            )
+            .unwrap();
+        let bus = state
+            .device
+            .iter()
+            .find(|device| device.base == 0xff92_5000)
+            .expect("X-M5 I2C port 1");
+        let targets = bus.options["targets"].as_array().unwrap();
+        let part = |address| {
+            targets
+                .iter()
+                .find(|target| target["address"].as_integer() == Some(address))
+                .map(|target| &target["part"])
+        };
+        assert_eq!(part(0x36).unwrap()["kind"].as_str(), Some("fuel-gauge"));
+        // The firmware's other probes on this bus stay unacknowledged.
+        assert!(part(0x60).is_none());
+        assert!(part(0x67).is_none());
+    }
+
+    #[test]
     fn xh2s_mode_transitions_include_the_mixer_and_filter_scaler() {
         let state = BootState::for_firmware("xh2s-730", None)
             .unwrap()
@@ -357,6 +383,34 @@ mod tests {
         let wire = &lens.options["wire"];
         assert_eq!(wire["kind"].as_str(), Some("x-mount-lens"));
         assert_eq!(wire["lens"].as_str(), Some("xf18-55"));
+        assert_eq!(wire["ready_high_line"].as_integer(), Some(115));
+    }
+
+    #[test]
+    fn xm5_boot_attaches_the_x_mount_lens_to_ssp0() {
+        let state = BootState::for_firmware("xm5-130", None)
+            .unwrap()
+            .with_catalog_windows(
+                &fujimod_catalog_resolution::ResolvedConfiguration::bundled("xm5-130").unwrap(),
+            )
+            .unwrap();
+        let lens = state
+            .device
+            .iter()
+            .find(|window| window.base == 0xff91_0000)
+            .expect("X-M5 lens bus");
+        assert_eq!(lens.kind, "pl022");
+        let wire = &lens.options["wire"];
+        assert_eq!(wire["kind"].as_str(), Some("x-mount-lens"));
+        assert_eq!(wire["lens"].as_str(), Some("xf18-55"));
+        let pad = |key: &str| {
+            let pin = &wire[key];
+            (pin["port"].as_integer(), pin["pin"].as_integer())
+        };
+        assert_eq!(pad("detect"), (Some(0), Some(11)));
+        assert_eq!(pad("ready"), (Some(14), Some(1)));
+        assert_eq!(wire["ready_mux"].as_integer(), Some(3));
+        assert_eq!(wire["ready_low_line"].as_integer(), Some(131));
         assert_eq!(wire["ready_high_line"].as_integer(), Some(115));
     }
 
@@ -656,7 +710,7 @@ mod tests {
             ("xh2-530", true),
             ("xt5-431", true),
             ("xh2s-730", true),
-            ("xm5-130", false),
+            ("xm5-130", true),
         ] {
             let windows = BootState::for_firmware(firmware, None)
                 .unwrap()
